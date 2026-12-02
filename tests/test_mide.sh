@@ -56,6 +56,17 @@ else
   no "worktree command definition exists"
 fi
 
+echo "test_mide: relative data dir rejected"
+out="$(MIDE_DATA=relative "$ENG" health 2>&1 || true)"
+expect_contains "relative data dir rejected by the CLI" "must be an absolute path" "$out"
+
+echo "test_mide: compatibility shims forward"
+out="$("$REPO_ROOT/scripts/eng" health 2>&1 || true)"
+expect_contains "eng shim warns" 'now `mide`' "$out"
+expect_contains "eng shim forwards health" "Health checks" "$out"
+out="$(python3 "$REPO_ROOT/scripts/eos_sync.py" targets --engine "$REPO_ROOT" --data "$TMP/data" 2>&1 || true)"
+expect_contains "eos_sync shim forwards targets" "opencode" "$out"
+
 echo "test_mide: alias migration"
 mkdir -p "$TMP/bin" "$TMP/home"
 printf '#!/bin/sh\necho 2.0.18\n' > "$TMP/bin/opencode"
@@ -76,6 +87,14 @@ PATH="$TMP/bin:$PATH" HOME="$TMP/home" "$ENG" setup >"$TMP/setup-foreign.out" 2>
 rc="$(cat "$TMP/home/.zshrc")"
 expect_contains "foreign alias preserved" 'alias eng="npm run engage"' "$rc"
 expect_contains "mide alias added next to foreign alias" 'alias mide=' "$rc"
+
+echo "test_mide: foreign aliases containing old-name text are preserved"
+printf '%s\n' 'alias eng="cd ~/EngineeringOS"' 'alias eng="sudo /opt/scripts/engine"' > "$TMP/home/.zshrc"
+PATH="$TMP/bin:$PATH" HOME="$TMP/home" "$ENG" setup >"$TMP/setup-foreign2.out" 2>&1 || true
+rc="$(cat "$TMP/home/.zshrc")"
+expect_contains "foreign EngineeringOS alias preserved" 'alias eng="cd ~/EngineeringOS"' "$rc"
+expect_contains "foreign scripts/eng substring preserved" 'alias eng="sudo /opt/scripts/engine"' "$rc"
+expect_contains "mide alias added next to foreign aliases" 'alias mide=' "$rc"
 
 echo "test_mide: existing mide alias removes the stale managed eng alias"
 printf 'alias eng="%s/scripts/eng"\nalias mide="/old/scripts/mide"\n' "$REPO_ROOT" > "$TMP/home/.zshrc"

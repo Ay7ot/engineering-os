@@ -5,6 +5,10 @@ umask 077
 
 MIDE="${MIDE_HOME:-${ENGINEERING_OS_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}}"
 DATA="${MIDE_DATA:-${ENGINEERING_OS_DATA:-$MIDE/data}}"
+case "$DATA" in
+  /*) ;;
+  *) printf '[mide] MIDE_DATA must be an absolute path: %s\n' "$DATA" >&2; exit 1 ;;
+esac
 PY="$(command -v python3 || true)"
 OC="$(command -v opencode || true)"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
@@ -74,9 +78,12 @@ managed_removed = False
 foreign_kept = False
 for line in lines:
     if re.match(r"^\s*alias eng=", line):
-        # Only touch the alias this project installed. A user's own
-        # `alias eng="npm run engage"` is a customization, not ours.
-        if "scripts/eng" in line or "EngineeringOS" in line:
+        # Only touch the alias this project installed. Matching the whole
+        # value (not a substring) leaves `alias eng="cd ~/EngineeringOS"` and
+        # `alias eng="sudo /opt/scripts/engine"` alone.
+        match = re.match(r'^\s*alias\s+eng=(["\']?)(.*?)\1\s*$', line)
+        value = match.group(2) if match else ""
+        if value == "scripts/eng" or value.endswith("/scripts/eng"):
             indent = line[:len(line) - len(line.lstrip())]
             if indent:
                 # Keep the surrounding if/then block parseable.
@@ -94,10 +101,15 @@ if not has_mide:
     out.append(f"alias mide={shlex.quote(target)}")
     added = True
 if out != lines:
+    try:
+        mode = os.stat(real).st_mode & 0o777
+    except OSError:
+        mode = 0o600
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(real) or ".", prefix=".zshrc.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write("\n".join(out) + "\n")
+        os.chmod(tmp, mode)
         os.replace(tmp, real)
     except OSError:
         try:
@@ -233,7 +245,7 @@ wt_new() { # mide worktree new <name> [--repo <path>] [--type feat|fix|chore] [-
     fi
     log "worktree already exists: $wtpath (skipping)"
   else
-    git -C "$root" worktree add -b "$branch" "$wtpath" "$b" || return 1
+    ( umask 022; git -C "$root" worktree add -b "$branch" "$wtpath" "$b" ) || return 1
   fi
   project="${project:-$(wt_slug "$(basename "$root")")}"
   wt_upsert "$project" "$slug" "$type" "$branch" "$wtpath" "$b" "active"

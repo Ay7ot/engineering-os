@@ -48,12 +48,18 @@ def _data_root():
 ROOT = _data_root()
 DB_PATH = ROOT / "memory" / "mide_memory.db"
 LEGACY_DB_PATH = ROOT / "memory" / "engineering_memory.db"
-PROJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 def project_dir(project):
-    """Validate a project name and return its directory under the data root."""
-    if not isinstance(project, str) or not PROJECT_RE.fullmatch(project) or project in (".", ".."):
+    """Validate a project name and return its directory under the data root.
+
+    Spaces and non-ASCII names are valid on the documented init-project path
+    (the workspace folder name). The traversal guard is containment, not a
+    restrictive character set.
+    """
+    if not isinstance(project, str) or not project or project in (".", ".."):
+        raise ValueError("invalid project name")
+    if "/" in project or "\\" in project or "\x00" in project or any(ord(c) < 32 for c in project):
         raise ValueError("invalid project name")
     base = (ROOT / "projects").resolve()
     path = (base / project).resolve()
