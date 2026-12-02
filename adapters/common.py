@@ -23,7 +23,6 @@ LEGACY_MANIFEST = ".engineeringos-manifest.json"
 MCP_NAME = "mide-memory"
 LEGACY_MCP_NAME = "engineering-memory"
 BACKUP_SUFFIX = ".mide.bak"
-LEGACY_BACKUP_SUFFIX = ".engineeringos.bak"
 ROLES = ("primary", "subagent")
 MODEL_TIERS = ("deep", "standard", "fast")
 EFFECTS = ("allow", "ask", "deny")
@@ -438,23 +437,30 @@ class Writer:
     finish() prunes owned files we no longer produce and saves the manifest.
     """
 
+    @staticmethod
+    def _load_manifest(path):
+        """Read a manifest defensively: a malformed one means no ownership, not a crash."""
+        if not path.exists():
+            return set()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            return set()
+        files = data.get("files") if isinstance(data, dict) else None
+        if not isinstance(files, list):
+            return set()
+        return {f for f in files if isinstance(f, str)}
+
     def __init__(self, root, adapter, adopt_legacy=False):
         self.root = Path(root)
         self.adapter = adapter
         self.manifest = self.root / MANIFEST
         self.legacy_manifest = self.root / LEGACY_MANIFEST
-        self.owned = set()
+        self.owned = self._load_manifest(self.manifest) | self._load_manifest(self.legacy_manifest)
         self.first_run = not self.manifest.exists() and not self.legacy_manifest.exists()
         # One release of migration: the old manifest proves ownership of the
         # files the pre-rename adapter installed, so finish() can prune the old
         # eos-* paths. When both exist, the union is the safe superset.
-        for source in (self.manifest, self.legacy_manifest):
-            if not source.exists():
-                continue
-            try:
-                self.owned |= set(json.loads(source.read_text(encoding="utf-8")).get("files", []))
-            except ValueError:
-                pass
         self.adopt_legacy = adopt_legacy and self.first_run
         self.produced, self.skipped, self.changed = [], [], 0
 
@@ -464,7 +470,11 @@ class Writer:
         return path.read_bytes() == data
 
     def write(self, path, content):
+        path = Path(path)
         data = content.encode("utf-8") if isinstance(content, str) else content
+        if path.is_symlink():
+            self.skipped.append(path)
+            return False
         if not self._mine(path, data):
             self.skipped.append(path)
             return False
@@ -481,15 +491,26 @@ class Writer:
 
     def finish(self):
         now = {str(p) for p in self.produced}
+        root = self.root.resolve()
         for stale in sorted(self.owned - now):
             sp = Path(stale)
-            if sp.is_file() and self.root in sp.parents:
-                sp.unlink()
-                self.changed += 1
-                parent = sp.parent
-                while parent != self.root and parent.is_dir() and not any(parent.iterdir()):
-                    parent.rmdir()
-                    parent = parent.parent
+            if sp.is_symlink() or not sp.is_file():
+                continue
+            try:
+                resolved = sp.resolve()
+            except OSError:
+                continue
+            if root not in resolved.parents:
+                continue
+            sp.unlink()
+            self.changed += 1
+            parent = sp.parent
+            while (parent != self.root and not parent.is_symlink()
+                   and parent.is_dir() and not any(parent.iterdir())):
+                parent.rmdir()
+                parent = parent.parent
+        if self.manifest.is_symlink():
+            raise SystemExit(f"[mide]   FAIL: {self.manifest} is a symlink; refusing to write it")
         write_text_if_changed(self.manifest, json.dumps({"files": sorted(now)}, indent=2) + "\n")
         if self.legacy_manifest.exists():
             archived = self.root / (LEGACY_MANIFEST + ".migrated")

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Mide bootstrap/health CLI (v0.1). Idempotent.
 set -euo pipefail
+umask 077
 
 MIDE="${MIDE_HOME:-${ENGINEERING_OS_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}}"
 DATA="${MIDE_DATA:-${ENGINEERING_OS_DATA:-$MIDE/data}}"
@@ -44,37 +45,86 @@ ensure_mide() {
 }
 
 setup_shell_alias() {
-  local rc="$HOME/.zshrc"
+  local rc="$HOME/.zshrc" helper status
   if [ -f "$HOME/.bashrc" ] && [ ! -f "$rc" ]; then rc="$HOME/.bashrc"; fi
   [ -f "$rc" ] || return 0
-  if grep -q 'alias mide=' "$rc" 2>/dev/null; then
-    log "  mide alias already present in $rc (skipped)"
+  if ! grep -Eq '^[[:space:]]*alias eng=' "$rc" 2>/dev/null; then
+    if grep -Eq '^[[:space:]]*alias mide=' "$rc" 2>/dev/null; then
+      log "  mide alias already present in $rc (skipped)"
+    else
+      printf '\n# Mide\nalias mide=%q\n' "$MIDE/scripts/mide" >> "$rc"
+      log "  added 'mide' alias to $rc (shell reload needed)"
+    fi
     return 0
   fi
-  if grep -q 'alias eng=' "$rc" 2>/dev/null; then
-    cp "$rc" "$rc.mide.bak"
-    "$PY" - "$rc" "$MIDE/scripts/mide" <<'PY'
+  [ -f "$rc.mide.bak" ] || cp "$rc" "$rc.mide.bak"
+  helper="$(mktemp "${TMPDIR:-/tmp}/mide-alias.XXXXXX")"
+  cat > "$helper" <<'PY'
+import os
 import re
+import shlex
 import sys
+import tempfile
 
 path, target = sys.argv[1], sys.argv[2]
-lines = open(path, encoding="utf-8").read().splitlines()
+real = os.path.realpath(path)
+lines = open(real, encoding="utf-8").read().splitlines()
 out = []
+managed_removed = False
+foreign_kept = False
 for line in lines:
     if re.match(r"^\s*alias eng=", line):
-        if out and out[-1].strip() == "# EngineeringOS":
-            out.pop()
-        continue
+        # Only touch the alias this project installed. A user's own
+        # `alias eng="npm run engage"` is a customization, not ours.
+        if "scripts/eng" in line or "EngineeringOS" in line:
+            indent = line[:len(line) - len(line.lstrip())]
+            if indent:
+                # Keep the surrounding if/then block parseable.
+                out.append(f"{indent}# {line.strip()} (replaced by the Mide alias below)")
+            elif out and out[-1].strip() == "# EngineeringOS":
+                out.pop()
+            managed_removed = True
+            continue
+        foreign_kept = True
     out.append(line)
-out.append("# Mide")
-out.append(f'alias mide="{target}"')
-open(path, "w", encoding="utf-8").write("\n".join(out) + "\n")
+has_mide = any(re.match(r"^\s*alias mide=", line) for line in out)
+added = False
+if not has_mide:
+    out.append("# Mide")
+    out.append(f"alias mide={shlex.quote(target)}")
+    added = True
+if out != lines:
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(real) or ".", prefix=".zshrc.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(out) + "\n")
+        os.replace(tmp, real)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+if added and managed_removed:
+    print("replaced")
+elif added and foreign_kept:
+    print("kept-foreign")
+elif added:
+    print("added")
+elif managed_removed:
+    print("removed-old")
+else:
+    print("noop")
 PY
-    log "  replaced 'eng' alias with 'mide' in $rc (backup: $rc.mide.bak)"
-    return 0
-  fi
-  printf '\n# Mide\nalias mide="%s"\n' "$MIDE/scripts/mide" >> "$rc"
-  log "  added 'mide' alias to $rc (shell reload needed)"
+  status="$("$PY" "$helper" "$rc" "$MIDE/scripts/mide")"
+  rm -f "$helper"
+  case "$status" in
+    replaced) log "  replaced 'eng' alias with 'mide' in $rc (backup: $rc.mide.bak)" ;;
+    kept-foreign) log "  added 'mide' alias; left your own 'eng' alias in place in $rc" ;;
+    added) log "  added 'mide' alias to $rc (shell reload needed)" ;;
+    removed-old) log "  removed the old 'eng' alias; kept your existing 'mide' alias in $rc" ;;
+    *) log "  mide alias already present in $rc (skipped)" ;;
+  esac
 }
 
 mide_sync() { # $1 action, $2 target

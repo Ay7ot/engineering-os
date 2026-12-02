@@ -60,6 +60,8 @@ echo "test_mide: alias migration"
 mkdir -p "$TMP/bin" "$TMP/home"
 printf '#!/bin/sh\necho 2.0.18\n' > "$TMP/bin/opencode"
 chmod +x "$TMP/bin/opencode"
+printf '#!/bin/sh\nexit 127\n' > "$TMP/bin/claude"
+chmod +x "$TMP/bin/claude"
 printf '# user\n# EngineeringOS\nalias eng="%s/scripts/eng"\n' "$REPO_ROOT" > "$TMP/home/.zshrc"
 PATH="$TMP/bin:$PATH" HOME="$TMP/home" "$ENG" setup >"$TMP/setup.out" 2>&1 || true
 rc="$(cat "$TMP/home/.zshrc")"
@@ -67,6 +69,28 @@ expect_contains "mide alias added" 'alias mide=' "$rc"
 expect_missing "old eng alias removed" 'alias eng=' "$rc"
 expect_missing "old alias comment removed" '# EngineeringOS' "$rc"
 expect_contains "user rc content preserved" '# user' "$rc"
+
+echo "test_mide: foreign eng alias preserved"
+printf 'alias eng="npm run engage"\n' > "$TMP/home/.zshrc"
+PATH="$TMP/bin:$PATH" HOME="$TMP/home" "$ENG" setup >"$TMP/setup-foreign.out" 2>&1 || true
+rc="$(cat "$TMP/home/.zshrc")"
+expect_contains "foreign alias preserved" 'alias eng="npm run engage"' "$rc"
+expect_contains "mide alias added next to foreign alias" 'alias mide=' "$rc"
+
+echo "test_mide: existing mide alias removes the stale managed eng alias"
+printf 'alias eng="%s/scripts/eng"\nalias mide="/old/scripts/mide"\n' "$REPO_ROOT" > "$TMP/home/.zshrc"
+PATH="$TMP/bin:$PATH" HOME="$TMP/home" "$ENG" setup >"$TMP/setup-both.out" 2>&1 || true
+rc="$(cat "$TMP/home/.zshrc")"
+expect_missing "managed eng alias removed" 'alias eng=' "$rc"
+expect_contains "existing mide alias kept" 'alias mide="/old/scripts/mide"' "$rc"
+
+echo "test_mide: conditional eng alias is commented, not deleted"
+printf 'if [ -n "$X" ]; then\n  alias eng="%s/scripts/eng"\nfi\n' "$REPO_ROOT" > "$TMP/home/.zshrc"
+PATH="$TMP/bin:$PATH" HOME="$TMP/home" "$ENG" setup >"$TMP/setup-cond.out" 2>&1 || true
+rc="$(cat "$TMP/home/.zshrc")"
+expect_contains "conditional alias kept as comment" '  # alias eng=' "$rc"
+expect_contains "conditional block terminator preserved" 'fi' "$rc"
+expect_contains "mide alias added outside the block" 'alias mide=' "$rc"
 
 echo "test_mide: worktree new/list/close in a scratch repo"
 SCRATCH="$TMP/scratch"

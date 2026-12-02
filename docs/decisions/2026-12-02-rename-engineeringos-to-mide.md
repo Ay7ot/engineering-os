@@ -56,7 +56,10 @@ design; a naming-history note explains it.
   the frozen OpenCode fixture are not.
 - The live surfaces are the editor configs, two LaunchAgents, the runtime
   scripts, the data repo, the droplet and both GitHub repos. They are migrated
-  with backups, compatibility links and a rollback path.
+  with backups, compatibility links and a rollback path. The runtime directory,
+  LaunchAgents, data project key, droplet and GitHub renames are out-of-repo
+  cutover surfaces; they are tracked in the rename work order, not this engine
+  pull request.
 - `mide.com` belongs to Midé Technology, an engineering R&D firm. The public repo
   uses `mide-engine` to disambiguate, and the project does not depend on the
   domain. npm has no `mide` package; PyPI has an unrelated `mide` package.
