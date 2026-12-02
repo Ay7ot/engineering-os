@@ -1,6 +1,6 @@
 ---
 name: memory-hygiene
-description: Audit and tidy EngineeringOS memory, finding duplicate or contradictory ADRs, superseded decisions, stale project state and dead tasks, then correct the record through the engineering-memory tools. Use periodically, after a big refactor, or when memory search returns conflicting answers.
+description: Audit and tidy Mide memory, finding duplicate or contradictory ADRs, superseded decisions, stale project state and dead tasks, then correct the record through the mide-memory tools. Use periodically, after a big refactor, or when memory search returns conflicting answers.
 metadata:
   audience: lead
 ---
@@ -13,7 +13,7 @@ metadata:
 - Before a new contributor or agent relies on a project's memory.
 
 ## What the tools can and cannot do
-- **Append only.** The `engineering-memory` server can add ADRs, research,
+- **Append only.** The `mide-memory` server can add ADRs, research,
   state entries and tasks, and change a task's status or add to its details.
   It cannot delete or edit existing ADRs, research or state history, and there
   is no "superseded" flag. Correct the record by adding to it.
@@ -23,7 +23,7 @@ metadata:
   in the response. `get_project_context` lists only the 10 most recent
   decisions, and `search_decisions` is a plain text match without a project
   filter. For a full audit, also **read** the data directory directly
-  (read-only). It is `$ENGINEERING_OS_DATA`, or `data/` inside the engine
+  (read-only). It is `$MIDE_DATA`, or `data/` inside the engine
   checkout if unset: `projects/<project>/state.md` (newest entries at the end)
   and `projects/<project>/decisions/`, plus `decisions/` for global ADRs.
 - **Task details.** `update_task` with `append_details` adds a line to the

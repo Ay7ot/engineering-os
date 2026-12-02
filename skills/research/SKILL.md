@@ -17,7 +17,7 @@ This is investigative work captured as a repo Markdown note. For a heavier evalu
 
 ## Procedure
 1. Restate the question in one line, and list what a good answer must cover.
-2. Check for prior work first: search EngineeringOS (`engineering-memory` MCP) and `grep` the repo for existing notes on the topic. Do not redo what exists.
+2. Check for prior work first: search Mide (`mide-memory` MCP) and `grep` the repo for existing notes on the topic. Do not redo what exists.
 3. Delegate the reading when it can run alongside other work: spawn a `task` with the question, the primary sources to start from, and where to write the note. Keep working while it reads.
 4. Investigate against primary sources: official docs, first-party APIs, source code, specs, changelogs. Follow each claim back to the source that owns it, not a second-hand summary.
 5. Capture every claim with its source: title, URL or path, and version or date.

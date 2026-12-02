@@ -1,7 +1,7 @@
 """OpenCode adapter: neutral source -> ~/.config/opencode.
 
 Renders agents/commands/skills in OpenCode's frontmatter dialect and registers
-the engineering-memory MCP in the config shape the installed OpenCode reads
+the mide-memory MCP in the config shape the installed OpenCode reads
 (v2: mcp.servers.<name>; v1: mcp.<name>).
 """
 import re
@@ -9,8 +9,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from adapters.common import (MCP_NAME, Writer, atomic_write_json, load_json, log,
-                             render_frontmatter)
+from adapters.common import (LEGACY_MCP_NAME, MCP_NAME, Writer, atomic_write_json, load_json,
+                             log, render_frontmatter)
 
 NAME = "opencode"
 CONFIG_FILE = "opencode.jsonc"
@@ -79,7 +79,7 @@ def permission_rules(permissions, v2):
                 effects = set(rule.values()) if isinstance(rule, dict) else {rule}
                 if effects - {"allow"}:
                     # Dropping a deny would silently widen access; refuse instead.
-                    raise SystemExit(f"[eng]   FAIL: '{cap}' is not a V2 action, so its "
+                    raise SystemExit(f"[mide]   FAIL: '{cap}' is not a V2 action, so its "
                                      f"{sorted(effects - {'allow'})} rule cannot be expressed")
                 continue
             if isinstance(rule, dict):
@@ -90,7 +90,7 @@ def permission_rules(permissions, v2):
         rules.extend({"action": "read", "resource": res, "effect": eff}
                      for res, eff in env_policy(permissions))
         if not rules:
-            raise SystemExit("[eng]   FAIL: every permission is a retired V2 action; nothing left to emit")
+            raise SystemExit("[mide]   FAIL: every permission is a retired V2 action; nothing left to emit")
         return rules
 
     out = {}
@@ -171,7 +171,36 @@ def choose_shape(mcp, ctx, version):
 
 
 def _ours(entry, ctx):
-    return isinstance(entry, dict) and str(ctx.server) in " ".join(map(str, entry.get("command", [])))
+    if not isinstance(entry, dict):
+        return False
+    blob = " ".join(map(str, entry.get("command", [])))
+    return str(ctx.server) in blob or "mcp/engineering-memory/server.py" in blob
+
+
+def _mcp_entry_for(current, legacy, ctx, command, env, timeout):
+    """Reuse a custom backend; refresh our own local server entry.
+
+    A rename must not change which backend the operator chose. If the only
+    entry is a custom launcher (for example the SSH-backed one), carry it over
+    to the new key unchanged. If it is our old local server, replace it with
+    the new path and env var.
+    """
+    if legacy is not None and not _ours(legacy, ctx) and not current:
+        entry = dict(legacy)
+        entry.pop("name", None)
+        entry.setdefault("type", "local")
+        return entry, "renamed-custom"
+    entry = dict(current) if isinstance(current, dict) else {}
+    if _ours(entry, ctx) or not entry:
+        entry.update({"type": "local", "command": command, "environment": env})
+        entry.setdefault("timeout", timeout)
+    else:
+        entry.setdefault("type", "local")
+    if legacy is not None and _ours(legacy, ctx):
+        return entry, "removed-legacy"
+    if legacy is not None:
+        return entry, "kept-custom-legacy"
+    return entry, ""
 
 
 def _config(ctx):
@@ -184,7 +213,7 @@ def _config(ctx):
     cfg = load_json(path, jsonc=True)
     mcp = cfg.setdefault("mcp", {})
     if not isinstance(mcp, dict) or not isinstance(mcp.get("servers", {}), dict):
-        raise SystemExit(f"[eng]   FAIL: {path}: 'mcp' (or 'mcp.servers') is not an object; not touching it")
+        raise SystemExit(f"[mide]   FAIL: {path}: 'mcp' (or 'mcp.servers') is not an object; not touching it")
     return cfg, mcp
 
 
@@ -209,25 +238,40 @@ def configure(ctx, source, cfg, mcp):
     log(NAME, f"MCP config shape {shape} ({reason})")
     v2 = shape == "v2"
     command = [ctx.python, str(ctx.server)]
-    env = {"ENGINEERING_OS_DATA": str(ctx.data)}
+    env = {"MIDE_DATA": str(ctx.data)}
     if v2:
         servers = mcp.setdefault("servers", {})
-        current = servers.get(MCP_NAME, {})
-        entry = dict(current) if isinstance(current, dict) else {}
-        entry.update({"type": "local", "command": command, "environment": env})
-        entry.setdefault("timeout", {"catalog": 10000, "execution": 10000})
+        legacy_v2 = servers.get(LEGACY_MCP_NAME)
+        legacy_v1 = mcp.get(LEGACY_MCP_NAME)
+        legacy = legacy_v2 if legacy_v2 is not None else legacy_v1
+        entry, action = _mcp_entry_for(servers.get(MCP_NAME), legacy, ctx, command, env,
+                                       {"catalog": 10000, "execution": 10000})
         servers[MCP_NAME] = entry
-        if _ours(mcp.get(MCP_NAME), ctx):  # stale v1 entry written by an older eng
+        if legacy_v2 is not None and action in ("renamed-custom", "removed-legacy"):
+            del servers[LEGACY_MCP_NAME]
+        if legacy_v1 is not None and _ours(legacy_v1, ctx):
+            del mcp[LEGACY_MCP_NAME]
+        if _ours(mcp.get(MCP_NAME), ctx):  # stale v1 entry written by an older mide
             del mcp[MCP_NAME]
     else:
-        mcp[MCP_NAME] = {"type": "local", "command": command, "environment": env, "timeout": 10000}
+        legacy = mcp.get(LEGACY_MCP_NAME)
+        entry, action = _mcp_entry_for(mcp.get(MCP_NAME), legacy, ctx, command, env, 10000)
+        mcp[MCP_NAME] = entry
+        if legacy is not None and action in ("renamed-custom", "removed-legacy"):
+            del mcp[LEGACY_MCP_NAME]
     primaries = [a.name for a in source.primary()]
     if primaries:
         cfg.setdefault("default_agent", "lead" if "lead" in primaries else primaries[0])
     if repr(cfg) == original:
         return f"{MCP_NAME} MCP already configured ({'v2' if v2 else 'v1'} shape)"
     atomic_write_json(cfg_path, cfg)
-    return f"configured {MCP_NAME} MCP in {cfg_path} ({'v2' if v2 else 'v1'} shape; backup: *.engineeringos.bak)"
+    note = {
+        "renamed-custom": f"; renamed custom {LEGACY_MCP_NAME!r} to {MCP_NAME!r}",
+        "removed-legacy": f"; removed legacy {LEGACY_MCP_NAME!r}",
+        "kept-custom-legacy": f"; left custom {LEGACY_MCP_NAME!r} in place",
+    }.get(action, "")
+    return (f"configured {MCP_NAME} MCP in {cfg_path} ({'v2' if v2 else 'v1'} shape; "
+            f"backup: *.mide.bak){note}")
 
 
 # --- contract ---------------------------------------------------------------------
@@ -254,18 +298,18 @@ def sync(ctx, source):
 def health(ctx, source):
     root = config_dir(ctx)
     if not detect(ctx):
-        print("[eng]   OpenCode: not installed")
+        print("[mide]   OpenCode: not installed")
     names = [a.name for a in source.agents]
-    print(f"[eng]   Agents synced:{''.join(' ' + n for n in names if (root / 'agents' / f'{n}.md').is_file())}")
+    print(f"[mide]   Agents synced:{''.join(' ' + n for n in names if (root / 'agents' / f'{n}.md').is_file())}")
     cfg = {}
     try:
         cfg = load_json(root / CONFIG_FILE, jsonc=True)
     except SystemExit:
         pass
-    print(f"[eng]   Default agent: {cfg.get('default_agent') or '(unset)'}")
+    print(f"[mide]   Default agent: {cfg.get('default_agent') or '(unset)'}")
     cmds = [c.name for c in source.commands]
-    print(f"[eng]   Commands synced:{''.join(' ' + n for n in cmds if (root / 'commands' / f'{n}.md').is_file())}")
-    print(f"[eng]   Skills dir: {'present' if (root / 'skills').is_dir() else 'missing'}")
+    print(f"[mide]   Commands synced:{''.join(' ' + n for n in cmds if (root / 'commands' / f'{n}.md').is_file())}")
+    print(f"[mide]   Skills dir: {'present' if (root / 'skills').is_dir() else 'missing'}")
     mcp = cfg.get("mcp", {}) if isinstance(cfg.get("mcp"), dict) else {}
     entry = (mcp.get("servers") or {}).get(MCP_NAME) if isinstance(mcp.get("servers"), dict) else None
     shape = "v2"
@@ -275,9 +319,9 @@ def health(ctx, source):
     version = _major_version()
     mismatch = version is not None and ((version >= 2) != (shape == "v2"))
     if _ours(entry, ctx):
-        note = " (stale v1 entry present; run eng sync opencode)" if stale else ""
+        note = " (stale v1 entry present; run mide sync opencode)" if stale else ""
         if mismatch:
-            note += f" (WARNING: installed opencode is v{version}; re-run eng sync opencode)"
-        print(f"[eng]   OpenCode MCP: ok ({shape} shape){note}")
+            note += f" (WARNING: installed opencode is v{version}; re-run mide sync opencode)"
+        print(f"[mide]   OpenCode MCP: ok ({shape} shape){note}")
     else:
-        print("[eng]   OpenCode MCP: missing (run 'eng sync opencode')")
+        print("[mide]   OpenCode MCP: missing (run 'mide sync opencode')")

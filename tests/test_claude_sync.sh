@@ -5,8 +5,8 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ENG="$REPO_ROOT/scripts/eng"
-GUARD="$REPO_ROOT/adapters/claude/hooks/eos_guard.py"
+ENG="$REPO_ROOT/scripts/mide"
+GUARD="$REPO_ROOT/adapters/claude/hooks/mide_guard.py"
 
 pass=0
 fail=0
@@ -35,7 +35,7 @@ unset CLAUDE_CONFIG_DIR
 # Hermetic: never pick up a real `claude` CLI from PATH.
 export PATH="$TMP/bin:$PATH"; mkdir -p "$TMP/bin"
 printf '#!/bin/sh\nexit 127\n' > "$TMP/bin/claude"; chmod +x "$TMP/bin/claude"
-export ENGINEERING_OS_DATA="$TMP/data"
+export MIDE_DATA="$TMP/data"
 C="$HOME/.claude"
 mkdir -p "$C/agents"
 printf '{"numStartups": 3, "mcpServers": {"other": {"command": "x"}}}\n' > "$HOME/.claude.json"
@@ -46,12 +46,12 @@ mkdir -p "$C/skills/testing"
 printf -- '---\nname: testing\ndescription: my own\n---\nmine\n' > "$C/skills/testing/SKILL.md"
 
 echo "test_claude_sync: syntax"
-if python3 -m py_compile "$REPO_ROOT/adapters/claude/adapter.py" "$REPO_ROOT/scripts/eos_sync.py" "$GUARD"; then ok "python compiles"; else no "python compiles"; fi
+if python3 -m py_compile "$REPO_ROOT/adapters/claude/adapter.py" "$REPO_ROOT/scripts/mide_sync.py" "$GUARD"; then ok "python compiles"; else no "python compiles"; fi
 
 echo "test_claude_sync: first sync"
 out="$("$ENG" sync-claude 2>&1 || true)"
 expect_contains "sync reports agents" "7 agents" "$out"
-expect_contains "sync configures MCP" "configured engineering-memory MCP" "$out"
+expect_contains "sync configures MCP" "configured mide-memory MCP" "$out"
 expect_contains "sync reports skipped user file" "SKIPPED $C/skills/testing/SKILL.md" "$out"
 expect_contains "user skill not clobbered" "mine" "$(cat "$C/skills/testing/SKILL.md")"
 expect_contains "sets default output style" "set default outputStyle" "$out"
@@ -66,19 +66,19 @@ expect_file "user agent untouched" "$C/agents/mine.md"
 explorer="$(cat "$C/agents/explorer.md")"
 expect_contains "explorer has name" "name: explorer" "$explorer"
 expect_contains "explorer cannot edit" "disallowedTools: Edit, Write, NotebookEdit" "$explorer"
-expect_contains "explorer bash guarded" "eos_guard.py bash --allow 'git status *'" "$explorer"
+expect_contains "explorer bash guarded" "mide_guard.py bash --allow 'git status *'" "$explorer"
 expect_contains "explorer model mapped" "model: haiku" "$explorer"
 expect_missing "source permission map not leaked" "permissions:" "$explorer"
 
 builder="$(cat "$C/agents/builder.md")"
 expect_missing "builder unrestricted" "disallowedTools" "$builder"
-expect_missing "builder has no guard" "eos_guard" "$builder"
+expect_missing "builder has no guard" "mide_guard" "$builder"
 
 architect="$(cat "$C/agents/architect.md")"
 expect_contains "architect edits limited to markdown" "edit --allow '*.md'" "$architect"
 reviewer="$(cat "$C/agents/reviewer.md")"
 expect_contains "reviewer cannot edit" "disallowedTools: Edit, Write, NotebookEdit" "$reviewer"
-expect_contains "reviewer bash guarded" "eos_guard.py bash --allow 'git diff *'" "$reviewer"
+expect_contains "reviewer bash guarded" "mide_guard.py bash --allow 'git diff *'" "$reviewer"
 expect_contains "reviewer can run tests" "--allow 'npm test'" "$reviewer"
 expect_contains "reviewer can run build" "--allow 'npm run build'" "$reviewer"
 expect_contains "reviewer can run CI status" "--allow 'gh pr checks'" "$reviewer"
@@ -89,20 +89,20 @@ expect_contains "reviewer chaining deny carried" "--deny '*&*'" "$reviewer"
 expect_contains "reviewer output deny carried" "--deny '*--output*'" "$reviewer"
 expect_contains "reviewer fix deny carried" "--deny '*--fix*'" "$reviewer"
 
-expect_file "renamed skill eos-security-review" "$C/skills/eos-security-review/SKILL.md"
-expect_file "renamed skill eos-code-review" "$C/skills/eos-code-review/SKILL.md"
-expect_file "renamed skill eos-simplify" "$C/skills/eos-simplify/SKILL.md"
-expect_file "renamed skill eos-dataviz" "$C/skills/eos-dataviz/SKILL.md"
+expect_file "renamed skill mide-security-review" "$C/skills/mide-security-review/SKILL.md"
+expect_file "renamed skill mide-code-review" "$C/skills/mide-code-review/SKILL.md"
+expect_file "renamed skill mide-simplify" "$C/skills/mide-simplify/SKILL.md"
+expect_file "renamed skill mide-dataviz" "$C/skills/mide-dataviz/SKILL.md"
 expect_nofile "built-in simplify not shadowed" "$C/skills/simplify"
 expect_file "memory-hygiene installed" "$C/skills/memory-hygiene/SKILL.md"
 expect_file "skill-authoring installed" "$C/skills/skill-authoring/SKILL.md"
-expect_missing "skill-authoring never teaches renamed names" "eos-" "$(cat "$C/skills/skill-authoring/SKILL.md")"
-expect_contains "code-review points at renamed security skill" '`eos-security-review`' "$(cat "$C/skills/eos-code-review/SKILL.md")"
-expect_contains "simplify points at renamed review skill" '`eos-code-review`' "$(cat "$C/skills/eos-simplify/SKILL.md")"
+expect_missing "skill-authoring never teaches renamed skill names" "mide-code-review" "$(cat "$C/skills/skill-authoring/SKILL.md")"
+expect_contains "code-review points at renamed security skill" '`mide-security-review`' "$(cat "$C/skills/mide-code-review/SKILL.md")"
+expect_contains "simplify points at renamed review skill" '`mide-code-review`' "$(cat "$C/skills/mide-simplify/SKILL.md")"
 expect_nofile "built-in skill name not shadowed" "$C/skills/security-review"
-expect_contains "skill name rewritten" "name: eos-security-review" "$(cat "$C/skills/eos-security-review/SKILL.md")"
-expect_contains "cross-skill refs rewritten" "eos-security-review" "$(cat "$C/skills/backend-architecture/SKILL.md")"
-expect_file "renamed command eos-review" "$C/commands/eos-review.md"
+expect_contains "skill name rewritten" "name: mide-security-review" "$(cat "$C/skills/mide-security-review/SKILL.md")"
+expect_contains "cross-skill refs rewritten" "mide-security-review" "$(cat "$C/skills/backend-architecture/SKILL.md")"
+expect_file "renamed command mide-review" "$C/commands/mide-review.md"
 expect_nofile "built-in command name not shadowed" "$C/commands/review.md"
 feature="$(cat "$C/commands/feature.md")"
 expect_contains "command keeps \$ARGUMENTS" '$ARGUMENTS' "$feature"
@@ -111,29 +111,29 @@ expect_missing "command drops opencode-only keys" "agent: lead" "$feature"
 md="$(cat "$C/CLAUDE.md")"
 expect_contains "CLAUDE.md keeps user content" "be terse" "$md"
 expect_contains "CLAUDE.md imports principles" "@$REPO_ROOT/PRINCIPLES.md" "$md"
-expect_missing "CLAUDE.md no longer carries lead role" "Lead Agent of EngineeringOS" "$md"
-expect_contains "CLAUDE.md points at the style" "EngineeringOS Lead" "$md"
+expect_missing "CLAUDE.md no longer carries lead role" "Lead Agent of Mide" "$md"
+expect_contains "CLAUDE.md points at the style" "Mide Lead" "$md"
 
-style="$(cat "$C/output-styles/eos-lead.md")"
-expect_contains "style named" 'name: "EngineeringOS Lead"' "$style"
+style="$(cat "$C/output-styles/mide-lead.md")"
+expect_contains "style named" 'name: "Mide Lead"' "$style"
 expect_contains "style keeps coding instructions" "keep-coding-instructions: true" "$style"
-expect_contains "style carries lead role" "Lead Agent of EngineeringOS" "$style"
+expect_contains "style carries lead role" "Lead Agent of Mide" "$style"
 expect_contains "style lists subagents" '`explorer`' "$style"
-expect_contains "settings default style" '"outputStyle": "EngineeringOS Lead"' "$(cat "$C/settings.json")"
+expect_contains "settings default style" '"outputStyle": "Mide Lead"' "$(cat "$C/settings.json")"
 expect_contains "architect edit guard protects claude dir" "--protect $C" "$architect"
 expect_contains "architect cannot edit PRINCIPLES.md" "--protect $REPO_ROOT/PRINCIPLES.md" "$architect"
 expect_contains "architect cannot edit the data dir" "--protect $TMP/data" "$architect"
 expect_contains "architect cannot edit agent sources" "--protect $REPO_ROOT/agents" "$architect"
 
-cj="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); m=d["mcpServers"]; print(d["numStartups"], "other" in m, m["engineering-memory"]["env"]["ENGINEERING_OS_DATA"])' "$HOME/.claude.json")"
+cj="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); m=d["mcpServers"]; print(d["numStartups"], "other" in m, m["mide-memory"]["env"]["MIDE_DATA"])' "$HOME/.claude.json")"
 expect_contains ".claude.json preserves keys and sets data dir" "3 True $TMP/data" "$cj"
-expect_file ".claude.json backup written" "$HOME/.claude.json.engineeringos.bak"
+expect_file ".claude.json backup written" "$HOME/.claude.json.mide.bak"
 
 echo "test_claude_sync: idempotent"
 out="$("$ENG" sync-claude 2>&1 || true)"
 expect_contains "second sync changes nothing" "(0 files changed)" "$out"
 expect_contains "second sync leaves MCP" "already configured" "$out"
-blocks="$(grep -c 'BEGIN EngineeringOS' "$C/CLAUDE.md")"
+blocks="$(grep -c 'BEGIN Mide' "$C/CLAUDE.md")"
 if [ "$blocks" = "1" ]; then ok "single managed block"; else no "single managed block (got $blocks)"; fi
 
 echo "test_claude_sync: existing outputStyle is respected"
@@ -144,14 +144,14 @@ expect_contains "settings untouched" '"Concise"' "$(cat "$C/settings.json")"
 printf '{"theme": "dark"}\n' > "$C/settings.json"
 "$ENG" sync-claude >/dev/null 2>&1 || true
 st="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["theme"], d["outputStyle"])' "$C/settings.json")"
-expect_contains "settings merge keeps other keys" "dark EngineeringOS Lead" "$st"
+expect_contains "settings merge keeps other keys" "dark Mide Lead" "$st"
 
 echo "test_claude_sync: MCP via claude CLI when present"
 rm -f "$HOME/.claude.json"
 printf '#!/bin/sh\necho "$@" >> "%s/cli.log"\nexit 0\n' "$TMP" > "$TMP/fakeclaude"; chmod +x "$TMP/fakeclaude"
-out="$(python3 "$REPO_ROOT/scripts/eos_sync.py" sync --target claude --engine "$REPO_ROOT" --data "$TMP/data" --claude-cli "$TMP/fakeclaude" 2>&1 || true)"
+out="$(python3 "$REPO_ROOT/scripts/mide_sync.py" sync --target claude --engine "$REPO_ROOT" --data "$TMP/data" --claude-cli "$TMP/fakeclaude" 2>&1 || true)"
 expect_contains "uses claude mcp add-json" "via \`claude mcp add-json\`" "$out"
-expect_contains "CLI called with user scope" "mcp add-json --scope user engineering-memory" "$(cat "$TMP/cli.log")"
+expect_contains "CLI called with user scope" "mcp add-json --scope user mide-memory" "$(cat "$TMP/cli.log")"
 expect_nofile "CLI path does not hand-edit .claude.json" "$HOME/.claude.json"
 "$ENG" sync-claude >/dev/null 2>&1 || true
 
@@ -166,16 +166,16 @@ assert {"Edit", "Write", "NotebookEdit", "Bash", "WebFetch"} <= set(dis), dis
 assert not hooks, hooks
 fm, _ = parse_frontmatter("---\r\npermission:\r\n  edit: deny\r\n---\r\nbody\r\n")
 assert "Edit" in cs.translate_permissions(fm["permission"], "py")[0], "CRLF"
-assert "eos-code-review" in cs.rename_refs("see ~/.claude/skills/code-review/SKILL.md")
+assert "mide-code-review" in cs.rename_refs("see ~/.claude/skills/code-review/SKILL.md")
 assert "skills/code-review/SKILL.md" == cs.rename_refs("skills/code-review/SKILL.md")
 r = cs.rename_refs
 assert r("simplify the code") == "simplify the code", "prose untouched"
-assert r("use `simplify` now") == "use `eos-simplify` now", "backticked one-word renamed"
+assert r("use `simplify` now") == "use `mide-simplify` now", "backticked one-word renamed"
 assert r("see skills/simplify/SKILL.md") == "see skills/simplify/SKILL.md", "source path untouched"
-assert r("~/.claude/skills/dataviz/") == "~/.claude/skills/eos-dataviz/", "installed path renamed"
-assert r("`eos-simplify`") == "`eos-simplify`", "no double rename"
-assert r("`code-review` and code-review") == "`eos-code-review` and eos-code-review", "hyphenated as before"
-assert r("`eos-code-review`") == "`eos-code-review`", "no double rename (hyphenated)"
+assert r("~/.claude/skills/dataviz/") == "~/.claude/skills/mide-dataviz/", "installed path renamed"
+assert r("`mide-simplify`") == "`mide-simplify`", "no double rename"
+assert r("`code-review` and code-review") == "`mide-code-review` and mide-code-review", "hyphenated as before"
+assert r("`mide-code-review`") == "`mide-code-review`", "no double rename (hyphenated)"
 dis, hooks = cs.translate_permissions({"bash": {"*": "deny", "npm *": "allow", "npm publish *": "deny"}}, "py")
 assert "--deny 'npm publish *'" in hooks[0][1], hooks
 dis, hooks = cs.translate_permissions({"edit": {"*": "allow", "*.env": "ask"}}, "py")
@@ -194,7 +194,7 @@ assert "npm publish *" in cmd, "deny-only hook missing publish deny"
 PY
 
 echo "test_claude_sync: stale managed files removed, user files kept"
-python3 - "$C/.engineeringos-manifest.json" "$C/agents/ghost.md" <<'PY'
+python3 - "$C/.mide-manifest.json" "$C/agents/ghost.md" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1])); m["files"].append(sys.argv[2])
 json.dump(m, open(sys.argv[1], "w"))
@@ -288,9 +288,62 @@ D=(bash --deny 'npm publish *')
 echo "test_claude_sync: legacy guard shim removed"
 if [ ! -e "$REPO_ROOT/claude/hooks/eos_guard.py" ]; then ok "old guard path is gone"; else no "old guard path is gone"; fi
 expect_missing "agents never reference the old guard path" "EngineeringOS/claude/hooks" "$(cat "$C"/agents/*.md)"
+expect_contains "agents reference the new guard path" "mide_guard.py" "$(cat "$C"/agents/*.md)"
+
+echo "test_claude_sync: legacy install migration"
+LH="$TMP/legacy-home"
+LC="$LH/.claude"
+mkdir -p "$LC/agents" "$LC/skills/eos-code-review" "$LC/commands" "$LC/output-styles"
+printf '# legacy prefs\nbe terse\n' > "$LC/CLAUDE.md"
+cat >> "$LC/CLAUDE.md" <<'EOF'
+
+<!-- BEGIN EngineeringOS (managed by `eng sync-claude`; edits inside this block are overwritten) -->
+# EngineeringOS
+
+@/old/PRINCIPLES.md
+
+- old block
+<!-- END EngineeringOS -->
+EOF
+printf -- '---\nname: "EngineeringOS Lead"\nkeep-coding-instructions: true\n---\nold\n' > "$LC/output-styles/eos-lead.md"
+printf -- '---\nname: eos-code-review\ndescription: old\n---\nold\n' > "$LC/skills/eos-code-review/SKILL.md"
+printf 'old command\n' > "$LC/commands/eos-review.md"
+printf '{"outputStyle": "EngineeringOS Lead", "theme": "dark"}\n' > "$LC/settings.json"
+printf '{"numStartups": 9, "mcpServers": {"other": {"command": "x"}, "engineering-memory": {"type": "stdio", "command": "/usr/bin/python3", "args": ["%s/mcp/engineering-memory/server.py"], "env": {"ENGINEERING_OS_DATA": "%s/data"}}}}\n' "$REPO_ROOT" "$LH" > "$LH/.claude.json"
+python3 - "$LC/.engineeringos-manifest.json" "$LC/output-styles/eos-lead.md" "$LC/skills/eos-code-review/SKILL.md" "$LC/commands/eos-review.md" <<'PY'
+import json
+import sys
+
+json.dump({"files": sys.argv[2:]}, open(sys.argv[1], "w"))
+PY
+out="$(HOME="$LH" MIDE_DATA="$TMP/legacy-data" "$ENG" sync-claude 2>&1 || true)"
+expect_contains "legacy sync replaces the block" "updated Mide block" "$out"
+expect_contains "legacy sync migrates the style" "migrated outputStyle" "$out"
+expect_contains "legacy sync removes the old MCP key" "removed legacy MCP entry" "$out"
+expect_contains "legacy block present" "<!-- BEGIN Mide" "$(cat "$LC/CLAUDE.md")"
+expect_missing "old block removed" "BEGIN EngineeringOS" "$(cat "$LC/CLAUDE.md")"
+expect_contains "user content kept" "legacy prefs" "$(cat "$LC/CLAUDE.md")"
+expect_nofile "old style pruned" "$LC/output-styles/eos-lead.md"
+expect_file "new style installed" "$LC/output-styles/mide-lead.md"
+expect_nofile "old skill pruned" "$LC/skills/eos-code-review"
+expect_file "new skill installed" "$LC/skills/mide-code-review/SKILL.md"
+expect_nofile "old command pruned" "$LC/commands/eos-review.md"
+expect_file "new command installed" "$LC/commands/mide-review.md"
+expect_contains "outputStyle migrated" '"outputStyle": "Mide Lead"' "$(cat "$LC/settings.json")"
+expect_contains "other settings kept" '"theme": "dark"' "$(cat "$LC/settings.json")"
+expect_nofile "legacy manifest archived" "$LC/.engineeringos-manifest.json"
+expect_file "new manifest present" "$LC/.mide-manifest.json"
+expect_file "legacy manifest kept as migrated" "$LC/.engineeringos-manifest.json.migrated"
+expect_contains "new MCP key present" '"mide-memory"' "$(cat "$LH/.claude.json")"
+expect_missing "old MCP key removed" '"engineering-memory"' "$(cat "$LH/.claude.json")"
+expect_contains "other MCP entry kept" '"other"' "$(cat "$LH/.claude.json")"
+expect_contains "new data env used" '"MIDE_DATA"' "$(cat "$LH/.claude.json")"
+out="$(HOME="$LH" MIDE_DATA="$TMP/legacy-data" "$ENG" sync-claude 2>&1 || true)"
+expect_contains "second legacy sync is a no-op" "(0 files changed)" "$out"
+if [ "$(grep -c 'BEGIN Mide' "$LC/CLAUDE.md")" = "1" ]; then ok "single Mide block"; else no "single Mide block"; fi
 
 echo "test_claude_sync: health when Claude Code is not installed"
-out="$(HOME="$TMP/nohome" PATH="/usr/bin:/bin" python3 "$REPO_ROOT/scripts/eos_sync.py" health --target claude --engine "$REPO_ROOT" --data "$TMP/data" 2>&1 || true)"
+out="$(HOME="$TMP/nohome" PATH="/usr/bin:/bin" python3 "$REPO_ROOT/scripts/mide_sync.py" health --target claude --engine "$REPO_ROOT" --data "$TMP/data" 2>&1 || true)"
 expect_contains "reports not installed" "Claude Code: not installed" "$out"
 
 echo

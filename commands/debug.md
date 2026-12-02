@@ -1,14 +1,14 @@
 ---
-description: "Run the EngineeringOS debugging workflow on a reported problem"
+description: "Run the Mide debugging workflow on a reported problem"
 targets:
   opencode:
     agent: lead
     subtask: false
 ---
-Run the EngineeringOS debug workflow. Problem: $ARGUMENTS
+Run the Mide debug workflow. Problem: $ARGUMENTS
 
 ## Steps
-1. Read `~/EngineeringOS/PRINCIPLES.md`, `~/EngineeringOS/data/USER.md`, and the project `AGENTS.md` if present.
+1. Read `~/Mide/PRINCIPLES.md`, `~/Mide/data/USER.md`, and the project `AGENTS.md` if present.
 2. **Investigate logs.** Locate and inspect application/server/error logs for the problem window. Check configured observability (dashboards, error trackers) if available.
 3. **Inspect relevant code.** Map the code path involved using the explorer agent or directly. Read the actual implementations.
 4. **Search recent changes.** Check git history (`git log`, `git diff`) for recent commits that could have introduced the problem.

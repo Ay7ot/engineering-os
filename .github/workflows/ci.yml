@@ -23,13 +23,13 @@ jobs:
           python-version: "3.12"
 
       - name: Syntax check (bash)
-        run: bash -n scripts/eng
+        run: bash -n scripts/mide
 
       - name: Syntax check (python)
-        run: python3 -m py_compile mcp/engineering-memory/server.py scripts/eos_sync.py adapters/common.py adapters/opencode/adapter.py adapters/claude/adapter.py adapters/claude/hooks/eos_guard.py
+        run: python3 -m py_compile mcp/mide-memory/server.py scripts/mide_sync.py adapters/common.py adapters/opencode/adapter.py adapters/claude/adapter.py adapters/claude/hooks/mide_guard.py
 
       - name: Script tests
-        run: bash tests/test_eng.sh
+        run: bash tests/test_mide.sh
 
       - name: Adapter tests (neutral source, golden, OpenCode)
         run: python3 tests/test_adapters.py

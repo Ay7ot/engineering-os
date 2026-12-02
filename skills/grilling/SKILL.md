@@ -55,7 +55,7 @@ Recommendation: <your recommended answer and why>
 - The session ends when the frontier is empty: every branch of the tree visited
   and nothing left silently assumed.
 - Do not act on the result until the user confirms the shared understanding.
-- Write the settled decisions down (a list, a doc, or `engineering-memory`) so
+- Write the settled decisions down (a list, a doc, or `mide-memory`) so
   the answers survive the conversation.
 
 ## Checklist

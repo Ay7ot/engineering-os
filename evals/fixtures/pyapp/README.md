@@ -1,6 +1,6 @@
 # pyapp
 
-A tiny arithmetic library used to exercise EngineeringOS workflows.
+A tiny arithmetic library used to exercise Mide workflows.
 
 ## Commands
 

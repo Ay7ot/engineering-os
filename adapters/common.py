@@ -1,4 +1,4 @@
-"""Shared layer for EngineeringOS editor adapters. Stdlib only.
+"""Shared layer for Mide editor adapters. Stdlib only.
 
 Everything an adapter needs that is not editor-specific lives here:
 
@@ -18,8 +18,12 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-MANIFEST = ".engineeringos-manifest.json"
-MCP_NAME = "engineering-memory"
+MANIFEST = ".mide-manifest.json"
+LEGACY_MANIFEST = ".engineeringos-manifest.json"
+MCP_NAME = "mide-memory"
+LEGACY_MCP_NAME = "engineering-memory"
+BACKUP_SUFFIX = ".mide.bak"
+LEGACY_BACKUP_SUFFIX = ".engineeringos.bak"
 ROLES = ("primary", "subagent")
 MODEL_TIERS = ("deep", "standard", "fast")
 EFFECTS = ("allow", "ask", "deny")
@@ -34,7 +38,7 @@ class SourceError(ValueError):
 
 
 def log(adapter, msg):
-    print(f"[eng]   {adapter}: {msg}")
+    print(f"[mide]   {adapter}: {msg}")
 
 
 # --- YAML subset ----------------------------------------------------------------
@@ -438,13 +442,19 @@ class Writer:
         self.root = Path(root)
         self.adapter = adapter
         self.manifest = self.root / MANIFEST
+        self.legacy_manifest = self.root / LEGACY_MANIFEST
         self.owned = set()
-        self.first_run = not self.manifest.exists()
-        if not self.first_run:
+        self.first_run = not self.manifest.exists() and not self.legacy_manifest.exists()
+        # One release of migration: the old manifest proves ownership of the
+        # files the pre-rename adapter installed, so finish() can prune the old
+        # eos-* paths. When both exist, the union is the safe superset.
+        for source in (self.manifest, self.legacy_manifest):
+            if not source.exists():
+                continue
             try:
-                self.owned = set(json.loads(self.manifest.read_text(encoding="utf-8")).get("files", []))
+                self.owned |= set(json.loads(source.read_text(encoding="utf-8")).get("files", []))
             except ValueError:
-                self.owned = set()
+                pass
         self.adopt_legacy = adopt_legacy and self.first_run
         self.produced, self.skipped, self.changed = [], [], 0
 
@@ -481,8 +491,16 @@ class Writer:
                     parent.rmdir()
                     parent = parent.parent
         write_text_if_changed(self.manifest, json.dumps({"files": sorted(now)}, indent=2) + "\n")
+        if self.legacy_manifest.exists():
+            archived = self.root / (LEGACY_MANIFEST + ".migrated")
+            try:
+                if archived.exists():
+                    archived.unlink()
+                self.legacy_manifest.replace(archived)
+            except OSError:
+                pass
         for p in self.skipped:
-            log(self.adapter, f"SKIPPED {p} (exists and was not written by EngineeringOS; rename or remove it to let sync manage it)")
+            log(self.adapter, f"SKIPPED {p} (exists and was not written by Mide; rename or remove it to let sync manage it)")
 
 
 def write_text_if_changed(path, content):
@@ -571,13 +589,13 @@ def load_json(path, jsonc=False):
     try:
         return json.loads(strip_jsonc(text) if jsonc else (text or "{}")) if text.strip() else {}
     except ValueError as exc:
-        raise SystemExit(f"[eng]   FAIL: {path} is not valid JSON ({exc}); not touching it")
+        raise SystemExit(f"[mide]   FAIL: {path} is not valid JSON ({exc}); not touching it")
 
 
 def atomic_write_json(path, obj):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    backup = path.with_name(path.name + ".engineeringos.bak")
+    backup = path.with_name(path.name + BACKUP_SUFFIX)
     if path.exists() and not backup.exists():
         # Keep the FIRST backup: it is the user's original (with any JSONC
         # comments, which are not preserved on write). Later writes do not

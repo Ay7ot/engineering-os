@@ -1,4 +1,4 @@
-# Contributing to EngineeringOS
+# Contributing to Mide
 
 Thanks for wanting to help. This is a small, local-first project, so the process
 is deliberately light. Read this once and you are good to go.
@@ -9,7 +9,7 @@ By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 **Never commit personal data or secrets.** This repository is the public engine.
 Your knowledge, projects, decisions, and research live in a **separate private
-data directory** (`~/EngineeringOS/data`, or `$ENGINEERING_OS_DATA`). That
+data directory** (`~/Mide/data`, or `$MIDE_DATA`). That
 directory is gitignored here and must never be pushed to this repo. If your
 change needs example data, put it under `templates/` as a clearly fake template.
 
@@ -21,9 +21,9 @@ You need `git`, `python3` (3.9+, with `sqlite3`), `bash`, and `gh` (optional, fo
 repo tooling). No pip installs: the MCP server is stdlib only.
 
 ```sh
-git clone https://github.com/Ay7ot/engineering-os.git ~/EngineeringOS
-cd ~/EngineeringOS
-bash tests/test_eng.sh
+git clone https://github.com/Ay7ot/mide-engine.git ~/Mide
+cd ~/Mide
+bash tests/test_mide.sh
 python3 tests/test_adapters.py
 bash tests/test_claude_sync.sh
 bash tests/test_mcp.sh
@@ -64,9 +64,9 @@ The `ci` workflow runs on every push and PR:
 
 | Step | Command |
 |---|---|
-| Bash syntax | `bash -n scripts/eng` |
-| Python syntax | `python3 -m py_compile` on the MCP server, `scripts/eos_sync.py`, and every adapter (see `ci.yml`) |
-| CLI tests | `bash tests/test_eng.sh` |
+| Bash syntax | `bash -n scripts/mide` |
+| Python syntax | `python3 -m py_compile` on the MCP server, `scripts/mide_sync.py`, and every adapter (see `ci.yml`) |
+| CLI tests | `bash tests/test_mide.sh` |
 | Adapter tests | `python3 tests/test_adapters.py` |
 | Claude Code adapter tests | `bash tests/test_claude_sync.sh` |
 | MCP tests | `bash tests/test_mcp.sh` |
@@ -77,7 +77,7 @@ All of these are required to pass before a PR can merge.
 ## Adding an agent, skill, or command
 
 These are plain Markdown with editor-neutral YAML frontmatter. Adapters render
-them for each editor (`eng sync`). Frontmatter supports nested maps, scalars and
+them for each editor (`mide sync`). Frontmatter supports nested maps, scalars and
 block lists; the loader rejects flow collections, anchors and tabs with
 `file:line`.
 
@@ -109,7 +109,7 @@ Update the tables in `README.md` when you add or rename any of these.
 
 ## Style
 
-- Shell: `scripts/eng` is deliberately POSIX-ish `bash` with `set -euo pipefail`,
+- Shell: `scripts/mide` is deliberately POSIX-ish `bash` with `set -euo pipefail`,
   no external dependencies beyond `git`, `python3`, and coreutils. Prefer
   readable functions over clever one-liners. Keep it idempotent: running a
   command twice must not break anything or destroy user customizations.
@@ -120,12 +120,12 @@ Update the tables in `README.md` when you add or rename any of these.
 ## Changing branch protection
 
 The `main` ruleset is defined in [`.github/ruleset.json`](.github/ruleset.json)
-and applied with the `eng` CLI. To change protection, edit that file and open a
+and applied with the `mide` CLI. To change protection, edit that file and open a
 PR; a maintainer applies it after merge.
 
 ```sh
-eng repo-protect --check    # show what differs from GitHub (read-only)
-eng repo-protect            # apply the JSON to the repo
+mide repo-protect --check    # show what differs from GitHub (read-only)
+mide repo-protect            # apply the JSON to the repo
 ```
 
 `--check` never modifies anything, so it is safe to run anywhere. Applying

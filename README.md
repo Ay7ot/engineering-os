@@ -1,9 +1,13 @@
-# EngineeringOS
+# Mide
 
-A local-first **engineering operating system** for AI coding agents: a shared
-context, memory, and state layer that sits under tools like OpenCode, Codex, or
-Claude Code. The coding tool is the execution surface; EngineeringOS is the
-system of record, so your agents stop forgetting everything between sessions.
+Mide (MEE-deh) is a Yoruba name meaning "my joy has arrived." It is a local-first
+workflow and memory layer for AI coding agents: shared context, memory and state
+that sits under OpenCode, Codex, Claude Code, or any future editor. The coding
+tool is the execution surface; Mide is the system of record, so your agents stop
+forgetting everything between sessions.
+
+Formerly EngineeringOS. Records dated before 2026-12-02 use the old name; they
+are kept as the historical record.
 
 It keeps durable, searchable memory across projects, architecture docs, ADRs,
 technical research, and task state, and exposes it to agents through a small
@@ -33,7 +37,7 @@ local MCP server.
 - [The skills](#the-skills)
 - [The commands](#the-commands)
 - [The MCP server](#the-mcp-server)
-- [The `eng` CLI](#the-eng-cli)
+- [The `mide` CLI](#the-mide-cli)
 - [Editors](#editors)
 - [Engine layout](#engine-layout)
 - [Split: public engine vs private data](#split-public-engine-vs-private-data)
@@ -49,13 +53,13 @@ Two directories, one environment variable between them:
 
 ```mermaid
 flowchart LR
-    accTitle: How EngineeringOS fits together
-    accDescr: The engine's neutral agents, skills and commands are rendered by per-editor adapters into each coding tool, where agents talk to the engineering-memory MCP server backed by your private data directory.
-    subgraph repo["~/EngineeringOS (this repo, public)"]
+    accTitle: How Mide fits together
+    accDescr: The engine's neutral agents, skills and commands are rendered by per-editor adapters into each coding tool, where agents talk to the mide-memory MCP server backed by your private data directory.
+    subgraph repo["~/Mide (this repo, public)"]
         E[PRINCIPLES.md]
         F["agents / skills / commands<br/>(editor-neutral)"]
         AD["adapters/<br/>opencode, claude, ..."]
-        G["eng sync"]
+        G["mide sync"]
         H[mcp/]
     end
     F --> AD
@@ -65,10 +69,10 @@ flowchart LR
         A --> C[Skills + commands]
     end
     AD -->|"installs + registers MCP"| tool
-    B <-->|MCP stdio| M["MCP server<br/>engineering-memory"]
+    B <-->|MCP stdio| M["MCP server<br/>mide-memory"]
     H --- M
     M --> D[("data/")]
-    D ---|ENGINEERING_OS_DATA| M
+    D ---|MIDE_DATA| M
 ```
 
 The engine ships the rules, agent definitions, skills, commands, the MCP server,
@@ -76,7 +80,7 @@ and the CLI. Your data directory holds everything specific to you. Agents, skill
 and commands are written once in an **editor-neutral** format (`agents/`,
 `skills/`, `commands/`). Per-editor **adapters** (`adapters/<editor>/`) render
 them into each tool's own format and register the MCP server there with
-`$ENGINEERING_OS_DATA` pointing at your data. `eng setup` runs every adapter
+`$MIDE_DATA` pointing at your data. `mide setup` runs every adapter
 whose editor is installed. Today: OpenCode and Claude Code. See
 [docs/adapters.md](docs/adapters.md) to add another.
 
@@ -90,51 +94,51 @@ grepping the markdown.
 
 **Requirements:** `git`, `python3` 3.9+ (with the `sqlite3` module), `bash`, and
 [OpenCode](https://opencode.ai) and/or [Claude Code](https://claude.com/claude-code)
-(CLI or desktop app). `eng setup` wires up whichever it finds. `gh` is optional, only needed for the
+(CLI or desktop app). `mide setup` wires up whichever it finds. `gh` is optional, only needed for the
 `repo-protect` command.
 
 ```sh
 # 1. Clone the engine
-git clone https://github.com/Ay7ot/engineering-os.git ~/EngineeringOS
+git clone https://github.com/Ay7ot/mide-engine.git ~/Mide
 
 # 2. Bootstrap everything (idempotent, safe to re-run)
-~/EngineeringOS/scripts/eng setup
+~/Mide/scripts/mide setup
 
 # 3. Restart your editors (OpenCode, Claude Code) so they load the new agents, skills, commands, and MCP
 ```
 
-`eng setup` does all of this for you:
+`mide setup` does all of this for you:
 
 - checks `git` and `python3`, detects which editors you have, and verifies `sqlite3` is importable
-- creates `~/EngineeringOS/data` with the standard layout
+- creates `~/Mide/data` with the standard layout
 - seeds your `USER.md` from `USER.example.md` if you do not have one
 - runs each installed editor's adapter: installs agents, skills, and commands
-  in that editor's format, registers the `engineering-memory` MCP server, and
+  in that editor's format, registers the `mide-memory` MCP server, and
   makes the `lead` role the default (only if you have not chosen your own)
-- adds an `eng` shell alias to your `.zshrc` or `.bashrc`
+- adds an `mide` shell alias to your `.zshrc` or `.bashrc`
 - runs health checks and prints what it found
 
 Then make it yours:
 
 ```sh
-$EDITOR ~/EngineeringOS/data/USER.md    # who you are, how you work, approval gates
+$EDITOR ~/Mide/data/USER.md    # who you are, how you work, approval gates
 ```
 
 Optionally, put your data under version control in a **private** repo so you can
 restore everything after a machine reset:
 
 ```sh
-cd ~/EngineeringOS/data
-git init && git add -A && git commit -m "chore: initial EngineeringOS data"
-gh repo create engineering-os-data --private --source=. --push
+cd ~/Mide/data
+git init && git add -A && git commit -m "chore: initial Mide data"
+gh repo create mide-data --private --source=. --push
 ```
 
 ### Restore after a machine reset
 
 ```sh
-git clone https://github.com/Ay7ot/engineering-os.git ~/EngineeringOS
-git clone <your-private-data-repo> ~/EngineeringOS/data
-~/EngineeringOS/scripts/eng setup
+git clone https://github.com/Ay7ot/mide-engine.git ~/Mide
+git clone <your-private-data-repo> ~/Mide/data
+~/Mide/scripts/mide setup
 ```
 
 ---
@@ -143,7 +147,7 @@ git clone <your-private-data-repo> ~/EngineeringOS/data
 
 Open your editor in a project and work through the lead role, either directly
 or through a command. In OpenCode, `lead` is the default agent. In Claude Code,
-the **EngineeringOS Lead** output style is the default mode for every session.
+the **Mide Lead** output style is the default mode for every session.
 You provide intent and approve consequential decisions; the agents do research,
 exploration, architecture, implementation, testing, review, and bookkeeping.
 
@@ -169,7 +173,7 @@ opencode        # or: claude (or open the folder in the Claude desktop app)
 ```
 
 That maps the workspace, writes an `AGENTS.md`, and registers the project in
-EngineeringOS memory.
+Mide memory.
 
 ---
 
@@ -274,7 +278,7 @@ sources were adopted, and the source-available or unlicensed ones were left out
 (see [docs/skills.md](docs/skills.md)).
 
 In Claude Code, `code-review`, `security-review`, `simplify`, `dataviz` and
-`frontend-design` are installed with an `eos-` prefix (`eos-code-review`, ...) so
+`frontend-design` are installed with an `mide-` prefix (`mide-code-review`, ...) so
 they do not shadow Claude Code's own skills.
 
 ---
@@ -288,9 +292,9 @@ Two are renamed in Claude Code to avoid its built-in commands.
 |---|---|---|
 | `/init-project` | same | Map the workspace, write `AGENTS.md`, register the project |
 | `/feature` | same | Full feature workflow: explore, research, architect, plan, build, test, review |
-| `/research` | same | Technical research, persisted to EngineeringOS |
-| `/debug` | `/eos-debug` | Investigate, reproduce, test hypotheses, fix, regression-test |
-| `/review` | `/eos-review` | Review current changes, a branch, a PR, or specific files |
+| `/research` | same | Technical research, persisted to Mide |
+| `/debug` | `/mide-debug` | Investigate, reproduce, test hypotheses, fix, regression-test |
+| `/review` | `/mide-review` | Review current changes, a branch, a PR, or specific files |
 | `/merge` | same | Run the merge gate: head SHA, reviewer verdict and coverage table, raw verification, CI, and review threads |
 | `/worktree` | same | Create, list, or close git worktrees for features and bug fixes |
 
@@ -298,7 +302,7 @@ Two are renamed in Claude Code to avoid its built-in commands.
 
 ## The MCP server
 
-`mcp/engineering-memory/server.py` is a stdlib-only MCP server over stdio. It
+`mcp/mide-memory/server.py` is a stdlib-only MCP server over stdio. It
 exposes 13 tools:
 
 | Tool | Purpose |
@@ -315,29 +319,29 @@ Test it directly:
 
 ```sh
 printf '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\n' \
-  | ENGINEERING_OS_DATA=~/EngineeringOS/data python3 mcp/engineering-memory/server.py
+  | MIDE_DATA=~/Mide/data python3 mcp/mide-memory/server.py
 ```
 
 ---
 
-## The `eng` CLI
+## The `mide` CLI
 
-`scripts/eng` is the single entry point (bash). Editor sync and health are
-handled by `scripts/eos_sync.py` and the adapters (stdlib Python). Every command
+`scripts/mide` is the single entry point (bash). Editor sync and health are
+handled by `scripts/mide_sync.py` and the adapters (stdlib Python). Every command
 is idempotent: re-running changes nothing that is already correct.
 
 ```sh
-eng setup                            # bootstrap deps, data, config, MCP, health
-eng health                           # verify engine, data, MCP, agents, skills
-eng sync [all|<editor>]              # render + install for installed editors (default all)
-eng sync-opencode                    # alias: eng sync opencode
-eng sync-claude                      # alias: eng sync claude
-eng targets                          # list known editors and whether each is installed
-eng worktree new <name> [--type fix] # isolated worktree per feature/bug
-eng worktree list                    # show active and closed worktrees
-eng worktree close <name>            # remove it (refuses if dirty)
-eng repo-protect --check             # show branch-protection drift vs GitHub
-eng repo-protect                     # apply .github/ruleset.json
+mide setup                            # bootstrap deps, data, config, MCP, health
+mide health                           # verify engine, data, MCP, agents, skills
+mide sync [all|<editor>]              # render + install for installed editors (default all)
+mide sync-opencode                    # alias: mide sync opencode
+mide sync-claude                      # alias: mide sync claude
+mide targets                          # list known editors and whether each is installed
+mide worktree new <name> [--type fix] # isolated worktree per feature/bug
+mide worktree list                    # show active and closed worktrees
+mide worktree close <name>            # remove it (refuses if dirty)
+mide repo-protect --check             # show branch-protection drift vs GitHub
+mide repo-protect                     # apply .github/ruleset.json
 ```
 
 Worktrees use a sibling path (`../<repo>-<slug>-wt`), auto-detect the base
@@ -352,8 +356,8 @@ worktree, never two.
 Agents, skills and commands live once in `agents/`, `skills/` and `commands/`
 in an editor-neutral format. Each editor has an **adapter** in
 `adapters/<editor>/` that renders them into that editor's format, installs
-them, and registers the `engineering-memory` MCP server. `eng sync` (and
-`eng setup`) runs every adapter whose editor is installed; `eng targets` shows
+them, and registers the `mide-memory` MCP server. `mide sync` (and
+`mide setup`) runs every adapter whose editor is installed; `mide targets` shows
 which those are.
 
 Shared rules for every adapter:
@@ -363,9 +367,9 @@ Shared rules for every adapter:
   and left alone; files it no longer produces are pruned.
 - **Fail closed on permissions.** Only an exact `allow` grants a capability.
 - **Merge shared configs, never replace them.** The first backup
-  (`*.engineeringos.bak`) of each config file is kept.
+  (`*.mide.bak`) of each config file is kept.
 - **Edit the sources, not the output.** Change `agents/`, `skills/`,
-  `commands/`, then run `eng sync` and restart your editors.
+  `commands/`, then run `mide sync` and restart your editors.
 
 | Editor | Installs into | Status |
 |---|---|---|
@@ -375,22 +379,22 @@ Shared rules for every adapter:
 
 ### Claude Code
 
-The Claude Code adapter (`adapters/claude/`, run by `eng sync claude` and by
-`eng setup` when `~/.claude` or the `claude` CLI exists) renders the same
+The Claude Code adapter (`adapters/claude/`, run by `mide sync claude` and by
+`mide setup` when `~/.claude` or the `claude` CLI exists) renders the same
 neutral sources, so every editor shares one engine and one memory:
 
-| EngineeringOS | Claude Code |
+| Mide | Claude Code |
 |---|---|
-| `agents/*.md` (`role: subagent`) | `~/.claude/agents/*.md`. `permissions:` becomes `disallowedTools` plus a `PreToolUse` hook (`adapters/claude/hooks/eos_guard.py`) that enforces bash/edit allowlists, so read-only agents stay read-only. Translation fails closed: only an exact `allow` grants a capability (`ask` becomes deny). The guard also keeps git read-only for allowlisted agents (no push/reset/branch -D/--output, even under `git *`) and blocks edits to Claude Code config. Models come from `model_tier` (deep → opus, standard → sonnet, fast → haiku) unless `targets.claude.model` overrides |
-| `agents/lead.md` (`role: primary`) | The **EngineeringOS Lead** output style (`~/.claude/output-styles/eos-lead.md`, keeps Claude Code's coding instructions), set as the default `outputStyle` in `~/.claude/settings.json` unless you already chose another style. Switch per session in the app or with `/output-style` |
+| `agents/*.md` (`role: subagent`) | `~/.claude/agents/*.md`. `permissions:` becomes `disallowedTools` plus a `PreToolUse` hook (`adapters/claude/hooks/mide_guard.py`) that enforces bash/edit allowlists, so read-only agents stay read-only. Translation fails closed: only an exact `allow` grants a capability (`ask` becomes deny). The guard also keeps git read-only for allowlisted agents (no push/reset/branch -D/--output, even under `git *`) and blocks edits to Claude Code config. Models come from `model_tier` (deep → opus, standard → sonnet, fast → haiku) unless `targets.claude.model` overrides |
+| `agents/lead.md` (`role: primary`) | The **Mide Lead** output style (`~/.claude/output-styles/mide-lead.md`, keeps Claude Code's coding instructions), set as the default `outputStyle` in `~/.claude/settings.json` unless you already chose another style. Switch per session in the app or with `/output-style` |
 | always-on context | A managed block in `~/.claude/CLAUDE.md` importing `PRINCIPLES.md` and `USER.md`, plus the memory and `AGENTS.md` rules. Your own CLAUDE.md content is kept |
 | `skills/` | `~/.claude/skills/` |
 | `commands/` | `~/.claude/commands/` |
-| `engineering-memory` MCP | user-scope server, registered with `claude mcp add-json` when the CLI is on PATH; otherwise merged into `~/.claude.json` (backup at `~/.claude.json.engineeringos.bak`; restart Claude Code and re-run `eng health` if it was open) |
+| `mide-memory` MCP | user-scope server, registered with `claude mcp add-json` when the CLI is on PATH; otherwise merged into `~/.claude.json` (backup at `~/.claude.json.mide.bak`; restart Claude Code and re-run `mide health` if it was open) |
 
-Names that collide with an editor's own skill or command get an `eos-` prefix:
-the `eos-code-review`, `eos-security-review`, `eos-simplify`, `eos-dataviz` and
-`eos-frontend-design` skills, and the `/eos-review` and `/eos-debug` commands.
+Names that collide with an editor's own skill or command get an `mide-` prefix:
+the `mide-code-review`, `mide-security-review`, `mide-simplify`, `mide-dataviz` and
+`mide-frontend-design` skills, and the `/mide-review` and `/mide-debug` commands.
 Respects `CLAUDE_CONFIG_DIR`.
 
 To switch a single session out of the Lead mode, change its output style back
@@ -413,7 +417,7 @@ overrides; the `#variant` is the effort setting and is dropped on the v1 dialect
 which cannot parse it. An agent with neither a tier nor an override inherits the
 parent session's model. It registers the MCP server in the shape
 your OpenCode reads: `mcp.servers.<name>` for v2, `mcp.<name>` for v1. It also removes
-the stale v1 entry older `eng` versions wrote. Ownership works like the Claude
+the stale v1 entry older `mide` versions wrote. Ownership works like the Claude
 adapter (manifest, `SKIPPED` for files it did not write). On the first run it
 adopts files the old copy-based sync installed. `lead` becomes `default_agent`
 only if you have not set your own.
@@ -423,15 +427,15 @@ only if you have not set your own.
 ## Engine layout
 
 ```
-~/EngineeringOS/
+~/Mide/
   PRINCIPLES.md          global engineering rules every agent follows
   USER.example.md        template for your private operator profile
   agents/                editor-neutral agent definitions (lead + 7 subagents)
   skills/<name>/         playbooks (SKILL.md)
   commands/              slash-command workflows
   adapters/              common.py (shared layer) + one folder per editor
-  mcp/engineering-memory/  the stdlib MCP server
-  scripts/               eng (CLI) and eos_sync.py (sync/health)
+  mcp/mide-memory/  the stdlib MCP server
+  scripts/               mide (CLI) and mide_sync.py (sync/health)
   templates/             seeds for a new data directory
   tests/                 hermetic tests run by CI (+ golden fixtures)
   evals/                 agent evals, baseline vs current (not CI; costs tokens)
@@ -444,8 +448,8 @@ only if you have not set your own.
 ## Split: public engine vs private data
 
 ```
-~/EngineeringOS/         ← this public engine repo (no personal data)
-~/EngineeringOS/data/    ← your private data (gitignored here)
+~/Mide/         ← this public engine repo (no personal data)
+~/Mide/data/    ← your private data (gitignored here)
 ```
 
 Your data layout:
@@ -458,10 +462,10 @@ data/
   research/          persisted technical research
   projects/<name>/   context.md, architecture.md, state.md, decisions/, worktrees.md
   tasks/  state/     blackboard scratch space
-  memory/engineering_memory.db   SQLite + FTS5 index
+  memory/mide_memory.db   SQLite + FTS5 index
 ```
 
-Override the data location with `$ENGINEERING_OS_DATA`. That environment
+Override the data location with `$MIDE_DATA`. That environment
 variable is the only coupling point between the engine and your data.
 
 **Rule (`PRINCIPLES.md` §7): never commit secrets or personal data.** Keep your
@@ -502,15 +506,15 @@ gh pr create --fill
 A maintainer reviews and approves. On approval, any new push dismisses the
 approval, so what is reviewed is exactly what merges. Then it is squash-merged.
 
-CI runs `bash -n scripts/eng`, `python3 -m py_compile`, `tests/test_eng.sh`, `tests/test_adapters.py`, `tests/test_claude_sync.sh`,
+CI runs `bash -n scripts/mide`, `python3 -m py_compile`, `tests/test_mide.sh`, `tests/test_adapters.py`, `tests/test_claude_sync.sh`,
 `tests/test_mcp.sh`, `tests/test_ruleset.py`, and `tests/test_evals.py`. Run the
 same tests locally before you push and CI should be green.
 
 Maintainers apply protection changes with:
 
 ```sh
-eng repo-protect --check   # read-only drift report
-eng repo-protect           # apply
+mide repo-protect --check   # read-only drift report
+mide repo-protect           # apply
 ```
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before your first PR. This project
@@ -523,15 +527,15 @@ through [SECURITY.md](SECURITY.md), never a public issue.
 
 ```sh
 # Remove the engine sync (agents, skills, commands, MCP config) then delete the repos.
-# OpenCode: delete the files listed in ~/.config/opencode/.engineeringos-manifest.json.
-# Claude Code: delete the files listed in ~/.claude/.engineeringos-manifest.json, the
-# EngineeringOS block in ~/.claude/CLAUDE.md, "outputStyle" in ~/.claude/settings.json,
-# and mcpServers."engineering-memory" in ~/.claude.json.
-# Edit ~/.config/opencode/opencode.jsonc and remove mcp.servers."engineering-memory".
-rm -rf ~/EngineeringOS
+# OpenCode: delete the files listed in ~/.config/opencode/.mide-manifest.json.
+# Claude Code: delete the files listed in ~/.claude/.mide-manifest.json, the
+# Mide block in ~/.claude/CLAUDE.md, "outputStyle" in ~/.claude/settings.json,
+# and mcpServers."mide-memory" in ~/.claude.json.
+# Edit ~/.config/opencode/opencode.jsonc and remove mcp.servers."mide-memory".
+rm -rf ~/Mide
 ```
 
-Your data lives at `~/EngineeringOS/data` (or `$ENGINEERING_OS_DATA`). Back it up
+Your data lives at `~/Mide/data` (or `$MIDE_DATA`). Back it up
 first if you want to keep it; deleting the engine does not delete your private
 data repo.
 

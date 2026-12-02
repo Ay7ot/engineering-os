@@ -17,8 +17,8 @@ metadata:
 - Never commit secrets, credentials, `.env`, or build artifacts.
 - Inspect before commit: `git status`, `git diff`, `git log --oneline -10`. Stage only intended files.
 - Parallel write work: one agent per worktree; never two writers in the same tree.
-- Create a worktree for each feature/bug: `~/EngineeringOS/scripts/eng worktree new <name> --repo <path> [--type fix]` (sibling `../<repo>-<slug>-wt`, branch `feat/<slug>` or `fix/<slug>`, base auto-detected, registered in `projects/<project>/worktrees.md`).
-- List: `eng worktree list --repo <path>` · Close: `eng worktree close <name> [--force] [--delete-branch]`.
+- Create a worktree for each feature/bug: `~/Mide/scripts/mide worktree new <name> --repo <path> [--type fix]` (sibling `../<repo>-<slug>-wt`, branch `feat/<slug>` or `fix/<slug>`, base auto-detected, registered in `projects/<project>/worktrees.md`).
+- List: `mide worktree list --repo <path>` · Close: `mide worktree close <name> [--force] [--delete-branch]`.
 - Closing refuses on uncommitted changes unless `--force` (commit or stash first).
 - Merge strategy: prefer rebase for feature branches onto main; keep history linear when the project prefers it.
 - Destructive operations (force push, rebase of shared branches, reset) require human approval.

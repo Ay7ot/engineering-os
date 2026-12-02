@@ -1,4 +1,4 @@
-"""Deterministic tasks for the EngineeringOS agent eval.
+"""Deterministic tasks for the Mide agent eval.
 
 Each task is a small sandbox plus a check that does not ask a model to judge.
 The runner copies the fixture, applies `setup`, snapshots the tree, runs the

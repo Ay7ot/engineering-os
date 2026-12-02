@@ -2,7 +2,7 @@
 
 Every skill is a playbook an agent loads when a task matches. The source of
 truth is `skills/<name>/SKILL.md`; the per-editor adapters render them into
-each editor (`eng sync`). Descriptions below are the trigger lines agents see.
+each editor (`mide sync`). Descriptions below are the trigger lines agents see.
 
 ## Core engineering
 
@@ -19,7 +19,7 @@ each editor (`eng sync`). Descriptions below are the trigger lines agents see.
 | `documentation` | creating or updating docs |
 | `frontend-architecture` | planning or reviewing frontend work |
 | `git-workflow` | git commands are run |
-| `memory-hygiene` | Audit and tidy EngineeringOS memory, finding duplicate or contradictory ADRs, superseded decisions, stale project state and dead tasks, then correc... |
+| `memory-hygiene` | Audit and tidy Mide memory, finding duplicate or contradictory ADRs, superseded decisions, stale project state and dead tasks, then correc... |
 | `observability` | adding observability to a system or debugging an incident |
 | `payments` | building or reviewing billing/payments code |
 | `project-planning` | Turn approved architecture into small, verifiable implementation tasks with dependencies and acceptance criteria. Use before delegating implementation |
@@ -208,7 +208,7 @@ and others) were left out.
 
 Distilled skills are adapted works of the upstream projects named in each
 skill's `metadata.upstream`. Their notices are honoured here rather than
-copied verbatim: the wording is the EngineeringOS editors', the substance
+copied verbatim: the wording is the Mide editors', the substance
 belongs to the upstream authors. Remove a skill, or its `metadata.upstream`
 line, if a licence changes.
 

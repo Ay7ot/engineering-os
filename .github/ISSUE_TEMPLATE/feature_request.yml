@@ -26,7 +26,7 @@ body:
     attributes:
       label: Scope
       options:
-        - CLI (scripts/eng)
+        - CLI (scripts/mide)
         - Memory MCP server
         - Agents / skills / commands
         - Documentation

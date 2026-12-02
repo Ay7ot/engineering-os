@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Tests for scripts/eng. Fast, hermetic, no network.
-# Run: bash tests/test_eng.sh
+# Tests for scripts/mide. Fast, hermetic, no network.
+# Run: bash tests/test_mide.sh
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ENG="$REPO_ROOT/scripts/eng"
+ENG="$REPO_ROOT/scripts/mide"
 
 pass=0
 fail=0
@@ -22,24 +22,31 @@ expect_contains() { # $1 desc, $2 needle, $3 haystack
   esac
 }
 
-echo "test_eng: syntax"
-if bash -n "$ENG"; then ok "scripts/eng parses"; else no "scripts/eng parses"; fi
+expect_missing() { # $1 desc, $2 needle, $3 haystack
+  case "$3" in
+    *"$2"*) no "$1 (unexpected [$2])" ;;
+    *) ok "$1" ;;
+  esac
+}
 
-echo "test_eng: usage"
+echo "test_mide: syntax"
+if bash -n "$ENG"; then ok "scripts/mide parses"; else no "scripts/mide parses"; fi
+
+echo "test_mide: usage"
 out="$("$ENG" bogus-command 2>&1 || true)"
-expect_contains "unknown command prints usage" "usage: eng" "$out"
+expect_contains "unknown command prints usage" "usage: mide" "$out"
 
-echo "test_eng: health (isolated data dir)"
+echo "test_mide: health (isolated data dir)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-export ENGINEERING_OS_DATA="$TMP/data"
+export MIDE_DATA="$TMP/data"
 # Hermetic: health also inspects Claude Code config under $HOME.
 export HOME="$TMP/home"
 unset CLAUDE_CONFIG_DIR XDG_CONFIG_HOME
 out="$("$ENG" health 2>&1 || true)"
 expect_contains "health reports engine path" "Engine:" "$out"
 expect_contains "health reports data path" "Data:" "$out"
-expect_contains "health MCP responds" "ok: engineering-memory MCP responds" "$out"
+expect_contains "health MCP responds" "ok: mide-memory MCP responds" "$out"
 # These lines come after the last possible early abort, so they catch truncation.
 expect_contains "health reaches default agent line" "Default agent:" "$out"
 expect_contains "health reaches commands line" "Commands synced:" "$out"
@@ -49,7 +56,19 @@ else
   no "worktree command definition exists"
 fi
 
-echo "test_eng: worktree new/list/close in a scratch repo"
+echo "test_mide: alias migration"
+mkdir -p "$TMP/bin" "$TMP/home"
+printf '#!/bin/sh\necho 2.0.18\n' > "$TMP/bin/opencode"
+chmod +x "$TMP/bin/opencode"
+printf '# user\n# EngineeringOS\nalias eng="%s/scripts/eng"\n' "$REPO_ROOT" > "$TMP/home/.zshrc"
+PATH="$TMP/bin:$PATH" HOME="$TMP/home" "$ENG" setup >"$TMP/setup.out" 2>&1 || true
+rc="$(cat "$TMP/home/.zshrc")"
+expect_contains "mide alias added" 'alias mide=' "$rc"
+expect_missing "old eng alias removed" 'alias eng=' "$rc"
+expect_missing "old alias comment removed" '# EngineeringOS' "$rc"
+expect_contains "user rc content preserved" '# user' "$rc"
+
+echo "test_mide: worktree new/list/close in a scratch repo"
 SCRATCH="$TMP/scratch"
 mkdir -p "$SCRATCH"
 git -C "$SCRATCH" init -q -b main
@@ -94,7 +113,7 @@ if [ -d "$wt" ]; then no "worktree directory removed"; else ok "worktree directo
 out="$("$ENG" worktree list --repo "$TMP" 2>&1 || true)"
 expect_contains "non-git repo reports clearly" "not a git repo" "$out"
 
-echo "test_eng: repo-protect (stubbed gh, no network)"
+echo "test_mide: repo-protect (stubbed gh, no network)"
 # Stub gh so we exercise the CLI logic without touching GitHub. It parses the
 # real `gh api [-X METHOD] PATH [--input FILE]` shape, so the CLI's own arg
 # construction is what is under test.
@@ -153,7 +172,7 @@ FAKE_ENG="$TMP/engine"
 mkdir -p "$FAKE_ENG/.github"
 cp "$REPO_ROOT/.github/ruleset.json" "$FAKE_ENG/.github/ruleset.json"
 git -C "$FAKE_ENG" init -q -b main
-out="$(GH_STUB_MODE=empty ENGINEERING_OS_HOME="$FAKE_ENG" "$ENG" repo-protect 2>&1 || true)"
+out="$(GH_STUB_MODE=empty MIDE_HOME="$FAKE_ENG" "$ENG" repo-protect 2>&1 || true)"
 expect_contains "repo-protect without origin errors clearly" "pass --repo" "$out"
 
 # Invalid --repo must be rejected.
@@ -165,5 +184,5 @@ out="$(PATH="/usr/bin:/bin" "$ENG" repo-protect --repo x/y --file "$REPO_ROOT/.g
 expect_contains "repo-protect reports missing gh" "gh" "$out"
 
 echo
-echo "test_eng: $pass passed, $fail failed"
+echo "test_mide: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -54,7 +54,7 @@ def run_sync(home, target, extra_env=None, engine=ROOT):
     env.pop("XDG_CONFIG_HOME", None)
     env.update(extra_env or {})
     return subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "eos_sync.py"), "sync", "--target", target,
+        [sys.executable, str(ROOT / "scripts" / "mide_sync.py"), "sync", "--target", target,
          "--engine", str(engine), "--data", str(home / "data"), "--python", "/usr/bin/python3",
          "--claude-cli", ""],
         capture_output=True, text=True, env=env)
@@ -128,28 +128,28 @@ check("no editor-specific keys at top level",
       all(not ({"mode", "permission", "temperature", "model", "agent", "subtask"} & set(i.fm)) for i in src.agents + src.commands))
 
 with tempfile.TemporaryDirectory() as t:
-    eng = Path(t) / "engine"
+    mide = Path(t) / "engine"
     for d in ("agents", "skills", "commands"):
-        shutil.copytree(ROOT / d, eng / d)
-    bad_agent = eng / "agents" / "explorer.md"
+        shutil.copytree(ROOT / d, mide / d)
+    bad_agent = mide / "agents" / "explorer.md"
     bad_agent.write_text(bad_agent.read_text().replace("role: subagent", "mode: subagent", 1))
-    check("unknown key rejected", "unknown frontmatter keys" in (raises(lambda: load_source(eng)) or ""))
+    check("unknown key rejected", "unknown frontmatter keys" in (raises(lambda: load_source(mide)) or ""))
     bad_agent.write_text(bad_agent.read_text().replace("mode: subagent", "role: helper", 1))
-    check("bad role rejected", "'role' must be one of" in (raises(lambda: load_source(eng)) or ""))
+    check("bad role rejected", "'role' must be one of" in (raises(lambda: load_source(mide)) or ""))
     bad_agent.write_text(bad_agent.read_text().replace("role: helper", "role: subagent", 1).replace("name: explorer", "name: other", 1))
-    check("name/file mismatch rejected", "must equal the file name" in (raises(lambda: load_source(eng)) or ""))
+    check("name/file mismatch rejected", "must equal the file name" in (raises(lambda: load_source(mide)) or ""))
     bad_agent.write_text(bad_agent.read_text().replace("name: other", "name: explorer", 1).replace(
         '    "*": deny\n    "git status *": allow', '    "git status *": allow\n    "*": deny', 1))
-    check("'*' default must be the first rule", "must be the first rule" in (raises(lambda: load_source(eng)) or ""))
+    check("'*' default must be the first rule", "must be the first rule" in (raises(lambda: load_source(mide)) or ""))
     good = (ROOT / "agents" / "explorer.md").read_text()
     bad_agent.write_text(good.replace('    "git status *": allow', '    "git status *": maybe', 1))
-    check("unknown effect rejected", "must be one of" in (raises(lambda: load_source(eng)) or ""))
+    check("unknown effect rejected", "must be one of" in (raises(lambda: load_source(mide)) or ""))
     bad_agent.write_text(good.replace('    "git status *": allow', '    "git status *":\n      - allow', 1))
     check("a list-valued permission rule is rejected, not stringified",
-          "must be one of" in (raises(lambda: load_source(eng)) or ""))
-    (eng / "agents" / "builder.md").write_text(
+          "must be one of" in (raises(lambda: load_source(mide)) or ""))
+    (mide / "agents" / "builder.md").write_text(
         (ROOT / "agents" / "builder.md").read_text().replace("  opencode:\n    temperature:", "  opencode:\n    - temperature:", 1))
-    check("a non-map targets entry rejected", "map of editor" in (raises(lambda: load_source(eng)) or ""))
+    check("a non-map targets entry rejected", "map of editor" in (raises(lambda: load_source(mide)) or ""))
 
 print("test_adapters: skill structure (see skills/skill-authoring)")
 from adapters.claude.adapter import SKILL_RENAMES  # noqa: E402
@@ -530,18 +530,18 @@ check("code-review skill has the cross-boundary pass",
       "Cross-boundary pass" in next(s for s in src.skills if s.name == "code-review").body)
 check("no current skill uses targets (pass-through below is exercised)", all("targets" not in s.fm for s in src.skills))
 with tempfile.TemporaryDirectory() as t:
-    eng = Path(t)
+    mide = Path(t)
     for d in ("agents", "commands"):
-        shutil.copytree(ROOT / d, eng / d)
-    sk = eng / "skills" / "demo"
+        shutil.copytree(ROOT / d, mide / d)
+    sk = mide / "skills" / "demo"
     sk.mkdir(parents=True)
     plain = "---\nname: demo\ndescription: Demo. Use when testing.\n---\n# Demo\nbody\n"
     (sk / "SKILL.md").write_text(plain)
-    demo = load_source(eng).skills[0]
+    demo = load_source(mide).skills[0]
     check("skill without targets installs byte-for-byte", oc.render_skill(demo) == plain.encode())
     (sk / "SKILL.md").write_text("---\nname: demo\ndescription: Demo. Use when testing.\n"
                                  "targets:\n  opencode:\n    license: MIT\n  claude:\n    x: y\n---\n# Demo\nbody\n")
-    demo = load_source(eng).skills[0]
+    demo = load_source(mide).skills[0]
     out = oc.render_skill(demo)
     out = out.decode() if isinstance(out, bytes) else out
     fm, body = parse_frontmatter(out)
@@ -641,7 +641,7 @@ want = {"explorer": ["git status", "git log --oneline -5", "git branch -a", "git
                      "git describe --tags", "git blame README.md", "git tag --list 'v*'", "git tag -l 'v*'",
                      "npm test", "npm run typecheck", "npm run lint", "npm run build",
                      "pnpm test", "pytest", "pytest tests", "python3 -m pytest",
-                     "python3 -m unittest", "python3 -m py_compile scripts/eng",
+                     "python3 -m unittest", "python3 -m py_compile scripts/mide",
                      "go test ./...", "go vet ./...",
                      "cargo test", "cargo check", "cargo clippy",
                      "make test", "make check", "make lint", "make build", "gh pr checks"],
@@ -885,7 +885,8 @@ with tempfile.TemporaryDirectory() as t:
         '    "engineering-memory": {"type": "local", "command": ["/usr/bin/python3", "' + str(ROOT) +
         '/mcp/engineering-memory/server.py"], "timeout": 10000},\n'
         '    "servers": {\n      "neon": {"type": "remote", "url": "https://mcp.neon.tech/mcp"},\n'
-        '      "engineering-memory": {"type": "local", "command": ["x"], "timeout": {"catalog": 5000, "execution": 6000}}\n'
+        '      "mide-memory": {"type": "local", "command": ["/usr/bin/python3", "' + str(ROOT) +
+        '/mcp/mide-memory/server.py"], "timeout": {"catalog": 5000, "execution": 6000}}\n'
         '    }\n  }\n}\n')
     r = run_sync(home, "opencode", env)
     check("sync succeeds", r.returncode == 0, r.stderr or r.stdout)
@@ -896,14 +897,14 @@ with tempfile.TemporaryDirectory() as t:
           "\npermissions:" in ex and "\npermission:" not in ex and "\nrequest:" in ex, ex[:200])
     check("user agent untouched", (ocdir / "agents" / "mine.md").read_text().endswith("keep\n"))
     cfg = json.loads(strip_jsonc((ocdir / "opencode.jsonc").read_text()))
-    mem = cfg["mcp"]["servers"]["engineering-memory"]
-    check("MCP written in v2 shape", mem["command"][1].endswith("mcp/engineering-memory/server.py") and mem["type"] == "local")
+    mem = cfg["mcp"]["servers"]["mide-memory"]
+    check("MCP written in v2 shape", mem["command"][1].endswith("mcp/mide-memory/server.py") and mem["type"] == "local")
     check("v2 timeout object preserved", mem["timeout"] == {"catalog": 5000, "execution": 6000}, mem.get("timeout"))
-    check("data dir passed", mem["environment"]["ENGINEERING_OS_DATA"] == str(home / "data"))
+    check("data dir passed", mem["environment"]["MIDE_DATA"] == str(home / "data"))
     check("stale v1 entry (ours) removed", "engineering-memory" not in cfg["mcp"])
     check("other MCP servers kept", "neon" in cfg["mcp"]["servers"])
     check("user default_agent respected", cfg["default_agent"] == "build")
-    bak = ocdir / "opencode.jsonc.engineeringos.bak"
+    bak = ocdir / "opencode.jsonc.mide.bak"
     check("backup keeps the user's original (with comments)", "// user comment" in bak.read_text())
     check("shape choice is logged", "MCP config shape v2 (config already uses mcp.servers)" in r.stdout, r.stdout)
     r2 = run_sync(home, "opencode", env)
@@ -913,7 +914,7 @@ with tempfile.TemporaryDirectory() as t:
     run_sync(home, "opencode", env)
     check("first backup is never overwritten", "// user comment" in bak.read_text())
     # After the manifest exists, a file we do not own is never overwritten.
-    man = ocdir / ".engineeringos-manifest.json"
+    man = ocdir / ".mide-manifest.json"
     m = json.loads(man.read_text())
     target = str(ocdir / "commands" / "feature.md")
     m["files"].remove(target)
@@ -939,7 +940,7 @@ def shape_for(version_line, cfg_text=None):
 
 check("update notice on later line ignored", shape_for("opencode v1.9.3\nupdate available 2.1.0")[0] == "v1")
 check("no CLI + no config defaults to v2", shape_for(None)[0] == "v2")
-v1cfg = '{"mcp": {"engineering-memory": {"type": "local", "command": ["/usr/bin/python3", "' + str(ROOT) + '/mcp/engineering-memory/server.py"]}}}'
+v1cfg = '{"mcp": {"mide-memory": {"type": "local", "command": ["/usr/bin/python3", "' + str(ROOT) + '/mcp/mide-memory/server.py"]}}}'
 check("no CLI + existing v1 entry keeps v1", shape_for(None, v1cfg)[0] == "v1")
 with tempfile.TemporaryDirectory() as t:
     home = Path(t)
@@ -953,7 +954,7 @@ with tempfile.TemporaryDirectory() as t:
     env = fake_opencode(home / "bin", "1.4.0")
     r = run_sync(home, "opencode", env)
     cfg = json.loads(strip_jsonc((home / ".config" / "opencode" / "opencode.jsonc").read_text()))
-    check("v1 OpenCode gets v1 MCP shape", cfg.get("mcp", {}).get("engineering-memory", {}).get("timeout") == 10000, cfg)
+    check("v1 OpenCode gets v1 MCP shape", cfg.get("mcp", {}).get("mide-memory", {}).get("timeout") == 10000, cfg)
     ex = (home / ".config" / "opencode" / "agents" / "explorer.md").read_text()
     check("v1 install keeps the legacy agent dialect",
           "\npermission:" in ex and "\npermissions:" not in ex and "\ntemperature:" in ex, ex[:200])
@@ -985,8 +986,8 @@ with tempfile.TemporaryDirectory() as t:
     home = Path(t)
     (home / ".config" / "opencode").mkdir(parents=True)
     (home / ".config" / "opencode" / "opencode.jsonc").write_text(
-        '{"mcp": {"engineering-memory": {"type": "local", "command": ["/usr/bin/python3", "'
-        + str(ROOT) + '/mcp/engineering-memory/server.py"], "timeout": 10000}}}')
+        '{"mcp": {"mide-memory": {"type": "local", "command": ["/usr/bin/python3", "'
+        + str(ROOT) + '/mcp/mide-memory/server.py"], "timeout": 10000}}}')
     r = run_sync(home, "opencode", fake_opencode(home / "bin", "2.0.27"))
     ex = (home / ".config" / "opencode" / "agents" / "explorer.md").read_text()
     check("v2 CLI + v1-shaped config renders the v2 dialect",
@@ -994,14 +995,53 @@ with tempfile.TemporaryDirectory() as t:
 
 print("test_adapters: invalid source aborts before writing")
 with tempfile.TemporaryDirectory() as t:
-    home, eng = Path(t) / "home", Path(t) / "engine"
+    home, mide = Path(t) / "home", Path(t) / "engine"
     for d in ("agents", "skills", "commands", "adapters", "scripts", "mcp"):
-        shutil.copytree(ROOT / d, eng / d)
-    p = eng / "agents" / "builder.md"
+        shutil.copytree(ROOT / d, mide / d)
+    p = mide / "agents" / "builder.md"
     p.write_text(p.read_text().replace("role: subagent", "role: subagent\nextra:\n  - nope", 1))
-    r = run_sync(home, "all", fake_opencode(Path(t) / "bin", "2.0.0"), engine=eng)
+    r = run_sync(home, "all", fake_opencode(Path(t) / "bin", "2.0.0"), engine=mide)
     check("sync fails with file:line", r.returncode != 0 and "agents/builder.md:" in (r.stderr + r.stdout), r.stderr)
     check("nothing written", not (home / ".config").exists() and not (home / ".claude").exists())
+
+print("test_adapters: legacy manifest migration")
+with tempfile.TemporaryDirectory() as t:
+    root = Path(t)
+    owned = root / "skills" / "eos-old" / "SKILL.md"
+    owned.parent.mkdir(parents=True)
+    owned.write_text("old")
+    (root / ".engineeringos-manifest.json").write_text(json.dumps({"files": [str(owned)]}))
+    user = root / "skills" / "testing" / "SKILL.md"
+    user.parent.mkdir(parents=True)
+    user.write_text("user")
+    w = Writer(root, "test")
+    fresh = root / "skills" / "mide-new" / "SKILL.md"
+    w.write(fresh, "new")
+    w.write(user, "new")
+    w.finish()
+    check("legacy manifest owns the old file", not owned.exists())
+    check("new manifest written", (root / ".mide-manifest.json").exists())
+    check("legacy manifest archived", (root / ".engineeringos-manifest.json.migrated").exists())
+    check("unowned file untouched", user.read_text() == "user")
+    check("unowned file reported", user in w.skipped)
+
+print("test_adapters: MCP rename preserves a custom backend")
+from types import SimpleNamespace  # noqa: E402
+ctx = SimpleNamespace(server=ROOT / "mcp" / "mide-memory" / "server.py",
+                      data=ROOT / "data")
+custom = {"type": "local", "command": ["/usr/bin/python3", "/Users/x/.mide/bin/mide-mcp"]}
+entry, action = oc._mcp_entry_for(None, custom, ctx, ["/usr/bin/python3", str(ctx.server)],
+                                  {"MIDE_DATA": str(ctx.data)}, 10000)
+check("custom legacy backend renamed, not replaced", entry == custom and action == "renamed-custom", (entry, action))
+ours = {"type": "local", "command": ["/usr/bin/python3", str(ROOT / "mcp" / "engineering-memory" / "server.py")]}
+entry, action = oc._mcp_entry_for(None, ours, ctx, ["/usr/bin/python3", str(ctx.server)],
+                                  {"MIDE_DATA": str(ctx.data)}, 10000)
+check("our legacy local server refreshed to the new path",
+      entry["command"][1] == str(ctx.server) and action == "removed-legacy", (entry, action))
+both = {"type": "local", "command": ["/usr/bin/python3", "/custom/mcp"]}
+entry, action = oc._mcp_entry_for(both, custom, ctx, ["/usr/bin/python3", str(ctx.server)],
+                                  {"MIDE_DATA": str(ctx.data)}, 10000)
+check("new custom entry wins over the old key", entry == both and action == "kept-custom-legacy", (entry, action))
 
 print(f"\ntest_adapters: {passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
