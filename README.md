@@ -115,7 +115,7 @@ git clone https://github.com/Ay7ot/mide-engine.git ~/Mide
 - runs each installed editor's adapter: installs agents, skills, and commands
   in that editor's format, registers the `mide-memory` MCP server, and
   makes the `lead` role the default (only if you have not chosen your own)
-- adds an `mide` shell alias to your `.zshrc` or `.bashrc`
+- adds an `mide` shell alias to your `.zshrc` (or `.bashrc` when that is the rc it finds)
 - runs health checks and prints what it found
 
 Then make it yours:
@@ -417,7 +417,7 @@ overrides; the `#variant` is the effort setting and is dropped on the v1 dialect
 which cannot parse it. An agent with neither a tier nor an override inherits the
 parent session's model. It registers the MCP server in the shape
 your OpenCode reads: `mcp.servers.<name>` for v2, `mcp.<name>` for v1. It also removes
-the stale v1 entry older `mide` versions wrote. Ownership works like the Claude
+the stale v1 entry older EngineeringOS versions wrote. Ownership works like the Claude
 adapter (manifest, `SKIPPED` for files it did not write). On the first run it
 adopts files the old copy-based sync installed. `lead` becomes `default_agent`
 only if you have not set your own.

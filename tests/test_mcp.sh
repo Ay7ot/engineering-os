@@ -233,6 +233,43 @@ check_py "legacy DB is readable" "d['project'] == 'engineering-os'" "$j"
 expect_file "new DB created" "$LEG/memory/mide_memory.db"
 expect_file "legacy DB kept" "$LEG/memory/engineering_memory.db"
 
+echo "test_mcp: project names cannot escape the data root"
+out="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"update_project_state","arguments":{"project":"../escape","state":"x"}}}' \
+  | MIDE_DATA="$TMP/data-guard" python3 "$SERVER" 2>&1 || true)"
+expect_contains "traversal project rejected" "invalid project name" "$out"
+if [ ! -e "$TMP/data-guard/escape" ]; then ok "no directory outside projects"; else no "no directory outside projects"; fi
+out="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_project_context","arguments":{"project":"../../etc"}}}' \
+  | MIDE_DATA="$TMP/data-guard" python3 "$SERVER" 2>&1 || true)"
+expect_contains "parent project rejected" "invalid project name" "$out"
+
+echo "test_mcp: data root and DB permissions"
+out="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
+  | env -u MIDE_DATA MIDE_DATA=relative python3 "$SERVER" 2>&1 || true)"
+expect_contains "relative data dir rejected" "must be an absolute path" "$out"
+out="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
+  | env MIDE_DATA= ENGINEERING_OS_DATA="$TMP/empty-env" python3 "$SERVER" 2>&1)"
+expect_contains "empty data dir falls through" '"mide-memory"' "$out"
+mode="$(python3 -c "import os; print(oct(os.stat('$TMP/data/memory/mide_memory.db').st_mode & 0o777))")"
+if [ "$mode" = "0o600" ]; then ok "DB is private"; else no "DB is private (got $mode)"; fi
+
+echo "test_mcp: corrupt legacy DB does not kill the handshake"
+COR="$TMP/corrupt"
+mkdir -p "$COR/memory"
+printf 'not a database\n' > "$COR/memory/engineering_memory.db"
+out="$(
+  {
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
+    printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+  } | env -u MIDE_DATA ENGINEERING_OS_DATA="$COR" python3 "$SERVER" 2>&1
+)"
+expect_contains "corrupt legacy still initializes" '"mide-memory"' "$out"
+expect_contains "corrupt legacy still lists tools" '"search_knowledge"' "$out"
+out="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_project_state","arguments":{"project":"demo"}}}' \
+  | env -u MIDE_DATA ENGINEERING_OS_DATA="$COR" python3 "$SERVER" 2>&1 || true)"
+expect_contains "corrupt legacy returns an error" '"error"' "$out"
+expect_contains "corrupt legacy copy failure is reported" "could not copy legacy DB" "$out"
+if [ ! -e "$COR/memory/mide_memory.db" ]; then ok "no empty DB created"; else no "no empty DB created"; fi
+
 echo
 echo "test_mcp: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

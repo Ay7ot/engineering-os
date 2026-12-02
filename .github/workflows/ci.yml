@@ -23,10 +23,10 @@ jobs:
           python-version: "3.12"
 
       - name: Syntax check (bash)
-        run: bash -n scripts/mide
+        run: bash -n scripts/mide scripts/eng
 
       - name: Syntax check (python)
-        run: python3 -m py_compile mcp/mide-memory/server.py scripts/mide_sync.py adapters/common.py adapters/opencode/adapter.py adapters/claude/adapter.py adapters/claude/hooks/mide_guard.py
+        run: python3 -m py_compile mcp/mide-memory/server.py mcp/engineering-memory/server.py scripts/mide_sync.py scripts/eos_sync.py adapters/common.py adapters/opencode/adapter.py adapters/claude/adapter.py adapters/claude/hooks/mide_guard.py adapters/claude/hooks/eos_guard.py
 
       - name: Script tests
         run: bash tests/test_mide.sh

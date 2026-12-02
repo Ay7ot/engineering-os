@@ -171,10 +171,19 @@ def choose_shape(mcp, ctx, version):
 
 
 def _ours(entry, ctx):
+    """True only for our local Python server entry, not a custom/SSH launcher."""
     if not isinstance(entry, dict):
         return False
-    blob = " ".join(map(str, entry.get("command", [])))
-    return str(ctx.server) in blob or "mcp/engineering-memory/server.py" in blob
+    command = entry.get("command")
+    if not isinstance(command, list) or len(command) != 2:
+        return False
+    if not re.fullmatch(r"python(3(\.\d+)?)?", Path(str(command[0])).name):
+        return False
+    parts = Path(str(command[1])).parts
+    return len(parts) >= 3 and parts[-3:] in {
+        ("mcp", "engineering-memory", "server.py"),
+        ("mcp", "mide-memory", "server.py"),
+    }
 
 
 def _mcp_entry_for(current, legacy, ctx, command, env, timeout):
@@ -185,6 +194,10 @@ def _mcp_entry_for(current, legacy, ctx, command, env, timeout):
     to the new key unchanged. If it is our old local server, replace it with
     the new path and env var.
     """
+    if not isinstance(legacy, dict):
+        legacy = None
+    if not isinstance(current, dict):
+        current = None
     if legacy is not None and not _ours(legacy, ctx) and not current:
         entry = dict(legacy)
         entry.pop("name", None)
@@ -249,7 +262,7 @@ def configure(ctx, source, cfg, mcp):
         servers[MCP_NAME] = entry
         if legacy_v2 is not None and action in ("renamed-custom", "removed-legacy"):
             del servers[LEGACY_MCP_NAME]
-        if legacy_v1 is not None and _ours(legacy_v1, ctx):
+        if legacy_v1 is not None and (action in ("renamed-custom", "removed-legacy") or _ours(legacy_v1, ctx)):
             del mcp[LEGACY_MCP_NAME]
         if _ours(mcp.get(MCP_NAME), ctx):  # stale v1 entry written by an older mide
             del mcp[MCP_NAME]
@@ -318,7 +331,9 @@ def health(ctx, source):
     stale = isinstance(mcp.get("servers"), dict) and isinstance(mcp.get(MCP_NAME), dict)
     version = _major_version()
     mismatch = version is not None and ((version >= 2) != (shape == "v2"))
-    if _ours(entry, ctx):
+    if isinstance(entry, dict) and not _ours(entry, ctx):
+        print(f"[mide]   OpenCode MCP: ok ({shape} shape, custom backend)")
+    elif _ours(entry, ctx):
         note = " (stale v1 entry present; run mide sync opencode)" if stale else ""
         if mismatch:
             note += f" (WARNING: installed opencode is v{version}; re-run mide sync opencode)"

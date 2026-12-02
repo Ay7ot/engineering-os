@@ -285,10 +285,19 @@ D=(bash --deny 'npm publish *')
 [ "$(guard '{"tool_input":{"command":"npm test =(rm -rf x)"}}' "${D[@]}")" = 2 ] && ok "deny-only process substitution blocked" || no "deny-only process substitution blocked"
 [ "$(guard '{"tool_input":{"file_path":"/x/.env"}}' edit --allow '*' --deny '.env' --deny '*.env')" = 2 ] && ok "edit deny glob blocks" || no "edit deny glob blocks"
 
-echo "test_claude_sync: legacy guard shim removed"
-if [ ! -e "$REPO_ROOT/claude/hooks/eos_guard.py" ]; then ok "old guard path is gone"; else no "old guard path is gone"; fi
+echo "test_claude_sync: guard paths"
 expect_missing "agents never reference the old guard path" "EngineeringOS/claude/hooks" "$(cat "$C"/agents/*.md)"
 expect_contains "agents reference the new guard path" "mide_guard.py" "$(cat "$C"/agents/*.md)"
+
+echo "test_claude_sync: compatibility guard shim"
+SHIM="$REPO_ROOT/adapters/claude/hooks/eos_guard.py"
+if [ -f "$SHIM" ]; then ok "compatibility guard shim present"; else no "compatibility guard shim present"; fi
+out="$(printf '%s\n' '{"tool_input":{"command":"git log"}}' | python3 "$SHIM" bash --allow 'git log *' 2>&1; echo "rc=$?")"
+expect_contains "shim forwards to the new guard" "rc=0" "$out"
+mkdir -p "$TMP/noshim"
+cp "$SHIM" "$TMP/noshim/eos_guard.py"
+out="$(printf '%s\n' '{"tool_input":{"command":"git log"}}' | python3 "$TMP/noshim/eos_guard.py" bash --allow 'git log *' 2>&1; echo "rc=$?")"
+expect_contains "shim fails closed when the target is missing" "rc=2" "$out"
 
 echo "test_claude_sync: legacy install migration"
 LH="$TMP/legacy-home"
@@ -341,6 +350,77 @@ expect_contains "new data env used" '"MIDE_DATA"' "$(cat "$LH/.claude.json")"
 out="$(HOME="$LH" MIDE_DATA="$TMP/legacy-data" "$ENG" sync-claude 2>&1 || true)"
 expect_contains "second legacy sync is a no-op" "(0 files changed)" "$out"
 if [ "$(grep -c 'BEGIN Mide' "$LC/CLAUDE.md")" = "1" ]; then ok "single Mide block"; else no "single Mide block"; fi
+
+echo "test_claude_sync: custom legacy MCP backend is preserved"
+CH="$TMP/custom-home"
+CC="$CH/.claude"
+mkdir -p "$CC"
+printf '{"mcpServers": {"engineering-memory": {"type": "stdio", "command": "ssh", "args": ["drop", "mide-mcp"]}}}\n' > "$CH/.claude.json"
+out="$(HOME="$CH" MIDE_DATA="$TMP/custom-data" "$ENG" sync-claude 2>&1 || true)"
+expect_contains "custom legacy renamed" "renamed custom legacy MCP entry" "$out"
+python3 - "$CH/.claude.json" <<'PY'
+import json
+import sys
+
+servers = json.load(open(sys.argv[1]))["mcpServers"]
+assert "engineering-memory" not in servers, servers
+assert servers["mide-memory"]["command"] == "ssh", servers
+assert servers["mide-memory"]["args"] == ["drop", "mide-mcp"], servers
+PY
+[ $? -eq 0 ] && ok "custom legacy moved to the new key" || no "custom legacy moved to the new key"
+out="$(HOME="$CH" MIDE_DATA="$TMP/custom-data" python3 "$REPO_ROOT/scripts/mide_sync.py" health --target claude --engine "$REPO_ROOT" --data "$TMP/custom-data" 2>&1 || true)"
+expect_contains "health reports a custom backend" "custom backend" "$out"
+
+echo "test_claude_sync: both blocks fail before writes"
+BH="$TMP/both-home"
+BC="$BH/.claude"
+mkdir -p "$BC"
+cat > "$BC/CLAUDE.md" <<'EOF'
+# user
+<!-- BEGIN Mide (managed by `mide sync-claude`; edits inside this block are overwritten) -->
+# Mide
+<!-- END Mide -->
+<!-- BEGIN EngineeringOS (managed by `eng sync-claude`; edits inside this block are overwritten) -->
+# EngineeringOS
+<!-- END EngineeringOS -->
+EOF
+before="$(shasum "$BC/CLAUDE.md" | cut -d' ' -f1)"
+out="$(HOME="$BH" MIDE_DATA="$TMP/both-data" "$ENG" sync-claude 2>&1 || true)"
+expect_contains "both blocks fail" "both the old and new managed blocks" "$out"
+after="$(shasum "$BC/CLAUDE.md" | cut -d' ' -f1)"
+[ "$before" = "$after" ] && ok "both blocks leave CLAUDE.md unchanged" || no "both blocks leave CLAUDE.md unchanged"
+expect_nofile "both blocks write no agents" "$BC/agents/builder.md"
+
+echo "test_claude_sync: manifest-less legacy is reported, not silently kept"
+NH="$TMP/nomanifest-home"
+NC="$NH/.claude"
+mkdir -p "$NC/output-styles" "$NC/skills/eos-code-review"
+printf 'old\n' > "$NC/output-styles/eos-lead.md"
+printf 'old\n' > "$NC/skills/eos-code-review/SKILL.md"
+out="$(HOME="$NH" MIDE_DATA="$TMP/nomanifest-data" "$ENG" sync-claude 2>&1 || true)"
+expect_contains "manifest-less legacy warns" "legacy files found without a manifest" "$out"
+expect_file "manifest-less legacy left in place" "$NC/output-styles/eos-lead.md"
+
+echo "test_claude_sync: --claude-json stays isolated"
+IH="$TMP/isolated-home"
+IC="$IH/.claude"
+mkdir -p "$IC"
+printf '{"mcpServers": {"engineering-memory": {"type": "stdio", "command": "/usr/bin/python3", "args": ["%s/mcp/engineering-memory/server.py"], "env": {"ENGINEERING_OS_DATA": "%s/data"}}}}\n' "$REPO_ROOT" "$IH" > "$TMP/isolated.json"
+printf '#!/bin/sh\necho "$@" >> "%s/isolated-cli.log"\nexit 0\n' "$TMP" > "$TMP/fakeclaude2"
+chmod +x "$TMP/fakeclaude2"
+HOME="$IH" MIDE_DATA="$TMP/isolated-data" python3 "$REPO_ROOT/scripts/mide_sync.py" sync --target claude \
+  --engine "$REPO_ROOT" --data "$TMP/isolated-data" --claude-json "$TMP/isolated.json" \
+  --claude-cli "$TMP/fakeclaude2" >/dev/null 2>&1 || true
+python3 - "$TMP/isolated.json" <<'PY'
+import json
+import sys
+
+servers = json.load(open(sys.argv[1]))["mcpServers"]
+assert "engineering-memory" not in servers, servers
+assert "mide-memory" in servers, servers
+PY
+[ $? -eq 0 ] && ok "isolated legacy entry migrated in place" || no "isolated legacy entry migrated in place"
+if [ ! -e "$TMP/isolated-cli.log" ]; then ok "isolated sync did not call the CLI"; else no "isolated sync did not call the CLI"; fi
 
 echo "test_claude_sync: health when Claude Code is not installed"
 out="$(HOME="$TMP/nohome" PATH="/usr/bin:/bin" python3 "$REPO_ROOT/scripts/mide_sync.py" health --target claude --engine "$REPO_ROOT" --data "$TMP/data" 2>&1 || true)"

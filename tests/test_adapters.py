@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 from adapters.common import (Item, SourceError, Writer, emit_yaml, load_source,  # noqa: E402
                              parse_frontmatter, render_frontmatter, strip_jsonc)
 from adapters.opencode import adapter as oc  # noqa: E402
+from adapters.claude import adapter as ca  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures" / "opencode-v1"
 passed = failed = 0
@@ -1042,6 +1043,62 @@ both = {"type": "local", "command": ["/usr/bin/python3", "/custom/mcp"]}
 entry, action = oc._mcp_entry_for(both, custom, ctx, ["/usr/bin/python3", str(ctx.server)],
                                   {"MIDE_DATA": str(ctx.data)}, 10000)
 check("new custom entry wins over the old key", entry == both and action == "kept-custom-legacy", (entry, action))
+ssh = {"type": "local", "command": ["ssh", "drop", "python3", "/srv/EngineeringOS/mcp/engineering-memory/server.py"]}
+entry, action = oc._mcp_entry_for(None, ssh, ctx, ["/usr/bin/python3", str(ctx.server)],
+                                  {"MIDE_DATA": str(ctx.data)}, 10000)
+check("OpenCode SSH launcher is preserved as custom", entry == ssh and action == "renamed-custom", (entry, action))
+moved = {"type": "local", "command": ["/usr/bin/python3", "/old/Mide/mcp/mide-memory/server.py"]}
+check("entry from a moved Mide install is ours", oc._ours(moved, ctx))
+claude_ssh = {"type": "stdio", "command": "ssh",
+              "args": ["drop", "python3", "/srv/EngineeringOS/mcp/engineering-memory/server.py"], "env": {}}
+check("Claude SSH launcher is not ours", not ca._our_mcp_entry(claude_ssh))
+claude_local = {"type": "stdio", "command": "/usr/bin/python3",
+                "args": [str(ROOT / "mcp" / "engineering-memory" / "server.py")], "env": {}}
+check("Claude local server is ours", ca._our_mcp_entry(claude_local))
+
+print("test_adapters: v2 config with a custom legacy entry in the v1 position")
+with tempfile.TemporaryDirectory() as t:
+    home = Path(t)
+    (home / ".config" / "opencode").mkdir(parents=True)
+    (home / ".config" / "opencode" / "opencode.jsonc").write_text(
+        '{"mcp": {"engineering-memory": {"type": "local", '
+        '"command": ["ssh", "box", "mide-mcp-server"]}}}')
+    r = run_sync(home, "opencode", fake_opencode(home / "bin", "2.0.27"))
+    cfg = json.loads(strip_jsonc((home / ".config" / "opencode" / "opencode.jsonc").read_text()))
+    check("custom v1-position entry moved to the v2 key",
+          "engineering-memory" not in cfg["mcp"]
+          and cfg["mcp"]["servers"]["mide-memory"]["command"] == ["ssh", "box", "mide-mcp-server"],
+          cfg["mcp"])
+    check("no duplicate old key left", "engineering-memory" not in cfg["mcp"], cfg["mcp"])
+
+print("test_adapters: Writer refuses traversal and symlinks")
+with tempfile.TemporaryDirectory() as t:
+    root = Path(t) / "cfg"
+    root.mkdir()
+    outside = Path(t) / "outside.txt"
+    outside.write_text("keep")
+    link = root / "link.txt"
+    link.symlink_to(outside)
+    (root / ".engineeringos-manifest.json").write_text(json.dumps(
+        {"files": [str(root / ".." / "outside.txt"), str(link)]}))
+    w = Writer(root, "test")
+    w.finish()
+    check("manifest traversal is not deleted", outside.exists())
+    check("manifest symlink is not deleted", link.is_symlink())
+with tempfile.TemporaryDirectory() as t:
+    root = Path(t)
+    (root / ".engineeringos-manifest.json").write_text('{"files": 5}')
+    w = Writer(root, "test")
+    check("malformed manifest is ignored", w.owned == set())
+with tempfile.TemporaryDirectory() as t:
+    root = Path(t)
+    outside = Path(t) / "outside.txt"
+    outside.write_text("keep")
+    generated = root / "generated.md"
+    generated.symlink_to(outside)
+    w = Writer(root, "test")
+    w.write(generated, "new")
+    check("generated symlink is not followed", outside.read_text() == "keep")
 
 print(f"\ntest_adapters: {passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

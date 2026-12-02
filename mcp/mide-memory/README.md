@@ -8,7 +8,11 @@ projects, tasks) and a SQLite + FTS5 index over it.
 ## Data directory resolution (first match wins)
 
 1. `$MIDE_DATA`
-2. `<repo>/data` — i.e. next to this server's repo root (default)
+2. `$ENGINEERING_OS_DATA` — legacy fallback, accepted for one release
+3. `<repo>/data` — i.e. next to this server's repo root (default)
+
+On first use, a legacy `engineering_memory.db` is copied to `mide_memory.db` with
+SQLite's online backup. The legacy file is kept for rollback.
 
 Your data is intentionally kept out of this public repo. See the top-level
 `README.md` for the public-engine / private-data split.

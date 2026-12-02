@@ -19,22 +19,47 @@ working.
 import json
 import os
 import re
-import shutil
 import sqlite3
 import sys
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
-ROOT = Path(os.environ.get(
-    "MIDE_DATA",
-    os.environ.get(
-        "ENGINEERING_OS_DATA",
-        str(Path(__file__).resolve().parents[2] / "data"),
-    ),
-))
+os.umask(0o077)
+
+
+def _data_root():
+    """Resolve the data directory. Empty values are unset; relative values fail.
+
+    A relative MIDE_DATA would silently create memory/ and projects/ under the
+    editor's current directory, which can be a project worktree.
+    """
+    for name in ("MIDE_DATA", "ENGINEERING_OS_DATA"):
+        raw = os.environ.get(name)
+        if not raw:
+            continue
+        path = Path(raw).expanduser()
+        if not path.is_absolute():
+            raise SystemExit(f"[mide-memory] {name} must be an absolute path: {raw!r}")
+        return path
+    return Path(__file__).resolve().parents[2] / "data"
+
+
+ROOT = _data_root()
 DB_PATH = ROOT / "memory" / "mide_memory.db"
 LEGACY_DB_PATH = ROOT / "memory" / "engineering_memory.db"
+PROJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def project_dir(project):
+    """Validate a project name and return its directory under the data root."""
+    if not isinstance(project, str) or not PROJECT_RE.fullmatch(project) or project in (".", ".."):
+        raise ValueError("invalid project name")
+    base = (ROOT / "projects").resolve()
+    path = (base / project).resolve()
+    if base != path and base not in path.parents:
+        raise ValueError("project escapes the data directory")
+    return ROOT / "projects" / project
 
 TOOLS = [
     {"name": "search_knowledge", "description": "Full-text search over Mide knowledge/, decisions/, research/ and project docs. Returns ranked snippets.",
@@ -67,14 +92,43 @@ TOOLS = [
 
 
 def db():
+    ROOT.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(ROOT, 0o700)
+    except OSError:
+        pass
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     if not DB_PATH.exists() and LEGACY_DB_PATH.exists():
+        # Use SQLite's online backup, then rename atomically. A failed copy must
+        # not create an empty DB that permanently shadows the legacy file.
+        tmp = DB_PATH.with_name(DB_PATH.name + ".copy")
+        src = dst = None
         try:
-            shutil.copy2(LEGACY_DB_PATH, DB_PATH)
+            src = sqlite3.connect(LEGACY_DB_PATH.as_uri() + "?mode=ro", uri=True)
+            dst = sqlite3.connect(str(tmp))
+            with dst:
+                src.backup(dst)
+            dst.close()
+            dst = None
+            src.close()
+            src = None
+            os.replace(tmp, DB_PATH)
             print(f"mide-memory: copied legacy DB to {DB_PATH}", file=sys.stderr)
-        except OSError as exc:
-            print(f"mide-memory: could not copy legacy DB: {exc}", file=sys.stderr)
+        except Exception as exc:
+            if dst is not None:
+                dst.close()
+            if src is not None:
+                src.close()
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            raise RuntimeError(f"could not copy legacy DB: {exc}") from exc
     con = sqlite3.connect(str(DB_PATH))
+    try:
+        os.chmod(DB_PATH, 0o600)
+    except OSError:
+        pass
     con.row_factory = sqlite3.Row
     con.execute("""CREATE TABLE IF NOT EXISTS decisions(
         id INTEGER PRIMARY KEY, title TEXT NOT NULL, context TEXT DEFAULT '',
@@ -163,7 +217,7 @@ RESULT_LIMIT = 12000  # characters of JSON per tool response (see text_result)
 
 
 def read_proj_file(project, name):
-    p = ROOT / "projects" / project / name
+    p = project_dir(project) / name
     return p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
 
 
@@ -196,7 +250,7 @@ def fit_state(result, key, project):
 def do_get_project_context(a):
     project = a["project"]
     con = db()
-    base = ROOT / "projects" / project
+    base = project_dir(project)
     if not base.is_dir():
         con.close()
         return {"project": project, "registered": False, "hint": "Run /init-project in the repo to register it."}
@@ -229,7 +283,7 @@ def do_get_project_state(a):
 
 def do_update_project_state(a):
     project, entry, status = a["project"], a["state"], a.get("status", "")
-    pdir = ROOT / "projects" / project
+    pdir = project_dir(project)
     pdir.mkdir(parents=True, exist_ok=True)
     for f, tpl in (("context.md", f"# {project} — Context\n"), ("architecture.md", f"# {project} — Architecture\n"),
                    ("state.md", f"# {project} — State\n")):
@@ -277,7 +331,10 @@ def do_record_decision(a):
     title = a["title"]
     proj = a.get("project", "")
     fname = f"{datetime.now().date().isoformat()}-{slug(title)}.md"
-    dest = ROOT / ("projects/" + proj + "/decisions" if proj else "decisions") / fname
+    if proj:
+        dest = project_dir(proj) / "decisions" / fname
+    else:
+        dest = ROOT / "decisions" / fname
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(f"# {title}\n\nDate: {ts}\nProject: {proj or 'global'}\n\n## Context\n{a.get('context','')}\n\n## Decision\n{a['decision']}\n\n## Alternatives\n{a.get('alternatives','')}\n", encoding="utf-8")
     cur = con.execute("INSERT INTO decisions(title,context,decision,alternatives,project,path,created_at) VALUES(?,?,?,?,?,?,?)",
@@ -314,6 +371,9 @@ def do_get_research(a):
 def do_record_research(a):
     con = db()
     ts = now()
+    project = a.get("project", "")
+    if project:
+        project_dir(project)
     fname = f"{datetime.now().date().isoformat()}-{slug(a['question'])}.md"
     dest = ROOT / "research" / fname
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -409,7 +469,12 @@ def handle(req):
 
 
 def main():
-    db().close()  # ensure schema exists
+    try:
+        db().close()  # ensure schema exists
+    except Exception as exc:
+        # Keep serving initialize/tools/list; DB-backed tools will return the
+        # error instead of the process dying before the handshake.
+        print(f"mide-memory: database initialization failed: {exc}", file=sys.stderr)
     for line in sys.stdin:
         line = line.strip()
         if not line:
