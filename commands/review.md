@@ -5,10 +5,10 @@ targets:
     agent: lead
     subtask: false
 ---
-Run the EngineeringOS review workflow. Scope: $ARGUMENTS
+Run the Mide review workflow. Scope: $ARGUMENTS
 
 ## Steps
-1. Read `~/EngineeringOS/PRINCIPLES.md`, `~/EngineeringOS/data/USER.md`, and the project `AGENTS.md` if present.
+1. Read `~/Mide/PRINCIPLES.md`, `~/Mide/data/USER.md`, and the project `AGENTS.md` if present.
 2. Determine the scope of the review from `$ARGUMENTS`:
    - If empty or "current changes": review the uncommitted diff (`git diff`) and staged changes.
    - If "branch" or a branch name: review changes on the current branch vs its base (e.g., `git diff main...HEAD`).
@@ -24,7 +24,7 @@ Run the EngineeringOS review workflow. Scope: $ARGUMENTS
    Repeat with `after=<endCursor>` while `hasNextPage` is true. Resolve every conversation; a dismissal does not resolve it. Do not treat an open thread as a pass.
 8. If any commit lands after the review, re-review the delta and issue a new verdict for the new head SHA.
 9. Synthesize findings into a report: severity-ranked issues with locations, why each matters, suggested fixes, verification evidence, the head SHA, and a clear verdict (APPROVE / CHANGES REQUESTED).
-10. Update `engineering-memory` `update_project_state` with the review outcome, the head SHA and the unresolved review thread count when meaningful.
+10. Update `mide-memory` `update_project_state` with the review outcome, the head SHA and the unresolved review thread count when meaningful.
 11. Report to the user. If a decision genuinely remains, use the `question` tool; otherwise stop after the report.
 
 ## Discipline

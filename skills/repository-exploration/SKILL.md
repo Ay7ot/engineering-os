@@ -12,7 +12,7 @@ metadata:
 - Understanding conventions, tests, and integration points before modifying.
 
 ## Procedure
-1. Check for context: `AGENTS.md`, `README.md`, and `~/EngineeringOS/data/projects/<name>/` (via `engineering-memory` `get_project_context`).
+1. Check for context: `AGENTS.md`, `README.md`, and `~/Mide/data/projects/<name>/` (via `mide-memory` `get_project_context`).
 2. Determine the workspace shape: `git status` (or `git rev-parse --is-inside-work-tree`). If git fails, treat the folder as non-git: detect embedded repos (`*/.git`, `*/*/.git`), map each separately, and never present git "fatal:" output as an error. An empty folder is a valid result ("no code yet").
 3. Inventory: manifests (package.json, pyproject.toml, Cargo.toml, go.mod, etc.), config files, CI, top-level dirs.
 4. Read entry points and key modules. Trace the main data flow for the task area.

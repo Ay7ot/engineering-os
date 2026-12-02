@@ -24,7 +24,7 @@ __pycache__/
 .venv/
 venv/
 
-# Agent eval work root, if EOS_EVAL_WORK is pointed inside the repo
+# Agent eval work root, if MIDE_EVAL_WORK is pointed inside the repo
 evals/.work/
 
 # Node

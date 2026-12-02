@@ -1,13 +1,13 @@
-# EngineeringOS — Architecture
+# Mide — Architecture
 
 > Generic architecture of the engine. Your project- and client-specific
 > architecture lives under the private data directory, not here.
 
 ## Purpose
 
-EngineeringOS is a persistent, local-first **context, memory, and state layer**
+Mide is a persistent, local-first **context, memory, and state layer**
 shared by AI coding agents across projects. Coding tools (OpenCode, Claude Code, Codex, etc.)
-are interchangeable execution surfaces; EngineeringOS is the system of record.
+are interchangeable execution surfaces; Mide is the system of record.
 
 ## Components
 
@@ -19,8 +19,8 @@ are interchangeable execution surfaces; EngineeringOS is the system of record.
 | Skills | `skills/*/SKILL.md` | Reusable task playbooks |
 | Commands | `commands/*.md` | Slash-command workflows |
 | Editor adapters | `adapters/<editor>/` | Render the neutral source into each editor and register MCP (OpenCode, Claude Code) |
-| Memory MCP server | `mcp/engineering-memory/server.py` | Exposes data + SQLite/FTS5 over MCP stdio |
-| CLI | `scripts/eng` + `scripts/eos_sync.py` | Idempotent setup, health, per-editor sync, git worktrees, repo protection |
+| Memory MCP server | `mcp/mide-memory/server.py` | Exposes data + SQLite/FTS5 over MCP stdio |
+| CLI | `scripts/mide` + `scripts/mide_sync.py` | Idempotent setup, health, per-editor sync, git worktrees, repo protection |
 | Tests | `tests/` | Hermetic CLI, adapter (incl. OpenCode golden fixtures), Claude adapter + guard, MCP, and ruleset tests; run by CI |
 | Templates | `templates/` | Seed files for a new data directory |
 | CI | `.github/workflows/ci.yml` | Syntax checks, tests, ruleset guard |
@@ -29,7 +29,7 @@ are interchangeable execution surfaces; EngineeringOS is the system of record.
 ## Data model
 
 All durable knowledge lives in the **data directory** (default
-`~/EngineeringOS/data`, override with `$ENGINEERING_OS_DATA`):
+`~/Mide/data`, override with `$MIDE_DATA`):
 
 ```
 data/
@@ -39,7 +39,7 @@ data/
   research/          persisted technical research (markdown)
   projects/<name>/   context.md, architecture.md, state.md, worktrees.md, decisions/
   tasks/  state/     blackboard scratch space
-  memory/engineering_memory.db   SQLite + FTS5 index
+  memory/mide_memory.db   SQLite + FTS5 index
 ```
 
 Markdown is the source of truth; the SQLite DB is a search/index layer.
@@ -50,9 +50,9 @@ gracefully if the DB is lost.
 
 The engine repo contains **no personal data**. Data is version-controlled
 separately (recommended: a **private** Git repo) so it can be restored after a
-machine reset without ever being published. `$ENGINEERING_OS_DATA` is the only
+machine reset without ever being published. `$MIDE_DATA` is the only
 coupling point; each editor adapter wires it into that editor's MCP config
-(`eng setup` / `eng sync`).
+(`mide setup` / `mide sync`).
 
 ## Editor integration
 
@@ -68,7 +68,7 @@ design and its tradeoffs.
 ## Flows
 
 1. **Intent** → lead agent clarifies only what needs human judgment.
-2. **Research** → the lead searches EngineeringOS memory and primary sources;
+2. **Research** → the lead searches Mide memory and primary sources;
    the researcher or explorer is used when the work needs an isolated context.
    Findings persisted via `record_research`.
 3. **Architecture** → the lead loads the `architecture-analysis` skill, or the
@@ -77,7 +77,7 @@ design and its tradeoffs.
 4. **Plan** → the lead writes the plan with the `project-planning` skill: small,
    verifiable tasks with acceptance criteria.
 5. **Implement** → the lead or a builder works in an isolated git worktree
-   (`eng worktree`).
+   (`mide worktree`).
 6. **Verify** → builder runs tests inline for Moderate work; the tester verifies
    independently for Important, Complex, and review-gated Moderate work, and
    reports raw evidence.
@@ -124,7 +124,7 @@ reviewer still judges evidence rather than a summary.
 
 ## Security posture
 
-- No secrets in the engine repo or in EngineeringOS data, by rule
+- No secrets in the engine repo or in Mide data, by rule
   (`PRINCIPLES.md` §7).
 - Privileged operations (prod deploy, destructive migrations, irreversible data
   ops) require explicit human approval.
@@ -133,12 +133,12 @@ reviewer still judges evidence rather than a summary.
 ## Repository governance
 
 `main` is protected by a repository ruleset defined in `.github/ruleset.json`
-and applied with `eng repo-protect`. Contributors cannot push to `main`; they
+and applied with `mide repo-protect`. Contributors cannot push to `main`; they
 open a PR that must pass CI (`tests/`). A single admin bypass actor keeps the
 solo maintainer unblocked. See `CONTRIBUTING.md` and ADR
 `docs/decisions/2026-10-02-open-source-contributor-workflow-and-branch-protection.md`.
 
 CI (`.github/workflows/ci.yml`) runs the same tests a contributor can run
-locally: `tests/test_eng.sh`, `tests/test_adapters.py`,
+locally: `tests/test_mide.sh`, `tests/test_adapters.py`,
 `tests/test_claude_sync.sh`, `tests/test_mcp.sh`, `tests/test_ruleset.py`, plus
 syntax checks. The job is named `ci` and is the required status check.

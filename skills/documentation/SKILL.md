@@ -15,7 +15,7 @@ metadata:
 - Keep docs close to the code they describe; stale docs are worse than none.
 - ADRs record the decision, context, alternatives considered, and consequences — not an essay.
 - README: what it is, quickstart, dev setup, how to run tests, where to find more.
-- AGENTS.md: project overview, stack, architecture, conventions, build/test/lint commands, entry points, and how to use EngineeringOS memory tools. Concise; agents read it every session.
+- AGENTS.md: project overview, stack, architecture, conventions, build/test/lint commands, entry points, and how to use Mide memory tools. Concise; agents read it every session.
 - Use links over duplication (single source of truth).
 - Use Mermaid diagrams (in ```mermaid fences) to show structure, flows, and state where prose is slow to parse; keep the diagram source in the doc so it stays diffable and reviewable. See the `diagrams` skill.
 - Dates and owners on operational docs; review periodically.

@@ -14,8 +14,8 @@ Gemini CLI, ...). Each new one should be one adapter, not another special case.
 
 Found while auditing (fixed by this work):
 
-- `eng sync-opencode` writes the MCP entry in the OpenCode **v1** shape
-  (`mcp.engineering-memory`). The installed OpenCode is **v2** (`mcp.servers.*`,
+- `mide sync-opencode` writes the MCP entry in the OpenCode **v1** shape
+  (`mcp.mide-memory`). The installed OpenCode is **v2** (`mcp.servers.*`,
   `timeout: {catalog, execution}`), so every re-sync re-adds a stale v1 key.
 - OpenCode install is copy-based (`~/.config/opencode/*` are copies), so moving
   sources cannot break a running install; only the next sync reads them.
@@ -31,14 +31,14 @@ Found while auditing (fixed by this work):
   - OpenCode: `opencode debug agents` output identical before and after.
   - Claude Code: generated `~/.claude` files identical except the
     "Generated from" source path.
-- Existing commands keep working: `eng setup`, `eng health`, `eng sync-opencode`,
-  `eng sync-claude`. Stdlib only. Idempotent.
+- Existing commands keep working: `mide setup`, `mide health`, `mide sync-opencode`,
+  `mide sync-claude`. Stdlib only. Idempotent.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  accTitle: Editor-neutral EngineeringOS
+  accTitle: Editor-neutral Mide
   accDescr: Neutral source is loaded once and rendered by per-editor adapters that install into each tool and register the shared memory MCP.
   subgraph source["Neutral source (repo root)"]
     agents["agents/*.md"]
@@ -49,13 +49,13 @@ flowchart LR
   source --> loader
   subgraph adapterset["adapters/"]
     oc["opencode/adapter.py"]
-    cc["claude/adapter.py<br/>+ hooks/eos_guard.py"]
+    cc["claude/adapter.py<br/>+ hooks/mide_guard.py"]
     future["next editor/adapter.py"]
   end
   loader --> oc
   loader --> cc
   loader --> future
-  cli["eng sync / health<br/>scripts/eos_sync.py"] --> loader
+  cli["mide sync / health<br/>scripts/mide_sync.py"] --> loader
   oc --> ocdir["~/.config/opencode"]
   cc --> ccdir["~/.claude, ~/.claude.json"]
   future --> fdir["editor config"]
@@ -63,10 +63,10 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-  accTitle: eng sync flow
+  accTitle: mide sync flow
   accDescr: The CLI loads and validates the neutral source once, then each detected adapter renders, writes owned files, prunes stale ones and registers MCP.
   autonumber
-  participant U as eng sync
+  participant U as mide sync
   participant L as common.load_source
   participant A as Adapter (per editor)
   participant W as common.Writer
@@ -78,7 +78,7 @@ sequenceDiagram
     A->>W: write(path, rendered) for each file
     W->>E: write only owned paths, SKIPPED otherwise
     A->>W: finish() prunes stale owned files, saves manifest
-    A->>E: register engineering-memory MCP (editor-native shape)
+    A->>E: register mide-memory MCP (editor-native shape)
   end
 ```
 
@@ -160,10 +160,10 @@ plus a line in the registry, tests, and docs.
 | Permission rule order changes meaning | Emitter preserves key order; golden test compares ordered maps |
 | Numbers/booleans emitted as strings (`temperature: "0.1"`) | Emitter writes numeric/boolean scalars unquoted; golden test parses with `typed=True`, so quoting drift fails it |
 | First OpenCode sync skips files written by the old sync | `adopt_legacy` when no manifest exists |
-| Guard path moves; Claude sessions already running keep the old hook path until restart (and a rollback to `main` points the other way) | Compatibility shim at `claude/hooks/eos_guard.py` forwarded to the new guard and exited 2 if it was missing (fail closed). Removed 2026-10-10 once no installed agent referenced the old path |
-| OpenCode v1 vs v2 MCP shape | Prefer the shape the config already uses; else the major from the first line of `opencode --version` (stdout or stderr, full x.y.z only); else keep an existing v1 entry; else v2. The choice and reason are logged; `eng health` warns on a shape/version mismatch. The stale v1 key is removed only if it points at our server |
+| Guard path moves; Claude sessions already running keep the old hook path until restart (and a rollback to `main` points the other way) | Compatibility shim at `claude/hooks/mide_guard.py` forwarded to the new guard and exited 2 if it was missing (fail closed). Removed 2026-10-10 once no installed agent referenced the old path |
+| OpenCode v1 vs v2 MCP shape | Prefer the shape the config already uses; else the major from the first line of `opencode --version` (stdout or stderr, full x.y.z only); else keep an existing v1 entry; else v2. The choice and reason are logged; `mide health` warns on a shape/version mismatch. The stale v1 key is removed only if it points at our server |
 | Permission rule order differs per editor (OpenCode: last match wins) | Loader requires the `"*"` default to be the first rule; Claude guard checks deny rules before allows (never wider than OpenCode) |
-| Shared JSON config loses JSONC comments on write | The first `.engineeringos.bak` is kept forever (the user's original); trailing commas accepted |
+| Shared JSON config loses JSONC comments on write | The first `.mide.bak` is kept forever (the user's original); trailing commas accepted |
 
 ## Security
 
@@ -178,7 +178,7 @@ tests move with them and stay in CI. Nothing new is sent off the machine.
    (semantic); agent and command bodies pass through verbatim. The golden does
    not pin prompt content.
 3. Existing Claude sync suite, repointed to the new paths (86 checks).
-4. Hermetic `eng` tests for `sync`, aliases, `health`.
+4. Hermetic `mide` tests for `sync`, aliases, `health`.
 5. Live verification on the operator machine: snapshot `opencode debug agents`
    and `~/.claude` before, sync, diff after.
 
@@ -192,7 +192,7 @@ flowchart TD
   T1 --> T4["T4 Claude adapter<br/>move sync + guard"]
   T2 --> T3["T3 OpenCode adapter<br/>render, install, MCP v2"]
   T2 --> T4
-  T3 --> T5["T5 eos_sync.py + eng sync<br/>aliases, health"]
+  T3 --> T5["T5 mide_sync.py + mide sync<br/>aliases, health"]
   T4 --> T5
   T5 --> T6["T6 tests + CI"]
   T6 --> T7["T7 docs, ADR, adapter guide"]
@@ -205,7 +205,7 @@ flowchart TD
 | T2 migrate sources | `git mv` keeps history; neutral frontmatter only; fixtures of old files committed under `tests/fixtures/opencode-v1/` |
 | T3 OpenCode adapter | Golden test green for all agents, commands, skills; MCP written in v2 shape; stale v1 key removed only if ours; `default_agent` respected |
 | T4 Claude adapter | All existing Claude checks green; generated files identical except source path |
-| T5 CLI | `eng sync [--target]`, `eng sync-opencode`, `eng sync-claude`, `eng setup`, `eng health` work; usage updated |
+| T5 CLI | `mide sync [--target]`, `mide sync-opencode`, `mide sync-claude`, `mide setup`, `mide health` work; usage updated |
 | T6 tests/CI | CI runs every suite; all green |
 | T7 docs | README, AGENTS.md, CONTRIBUTING, architecture.md, SECURITY.md paths updated; `docs/adapters.md` guide; ADR |
 | T8 live verify | `opencode debug agents` diff empty; `~/.claude` diff only source-path comments; OpenCode probe reaches the memory MCP |

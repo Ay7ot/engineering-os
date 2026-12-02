@@ -1,7 +1,7 @@
 #!/usr/bin/env swift
-// EngineeringOS OCR helper.
+// Mide OCR helper.
 // Extracts text from an image using the macOS Vision framework (no extra deps).
-// Usage: swift ~/EngineeringOS/scripts/ocr.swift <image-path>
+// Usage: swift ~/Mide/scripts/ocr.swift <image-path>
 // Exit codes: 0 = text extracted and printed to stdout; 1 = failure; 3 = no text detected.
 import Foundation
 import Vision

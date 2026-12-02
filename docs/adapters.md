@@ -1,9 +1,9 @@
 # Editor adapters
 
-EngineeringOS keeps one **editor-neutral** source of agents, skills and
+Mide keeps one **editor-neutral** source of agents, skills and
 commands (`agents/`, `skills/`, `commands/`). An **adapter** renders that source
-into one editor's format, installs it, and registers the `engineering-memory`
-MCP server there. `eng sync` runs every adapter whose editor is installed.
+into one editor's format, installs it, and registers the `mide-memory`
+MCP server there. `mide sync` runs every adapter whose editor is installed.
 
 | Adapter | Installs into | Notes |
 |---|---|---|
@@ -61,7 +61,7 @@ tool-name mapping note.
        w.finish()                            # prunes stale owned files, saves manifest
        ...                                   # register MCP in the editor's native shape
 
-   def health(ctx, source):    # print "[eng]   <Editor> ...: ok/missing" lines
+   def health(ctx, source):    # print "[mide]   <Editor> ...: ok/missing" lines
        ...
    ```
 
@@ -79,10 +79,10 @@ tool-name mapping note.
 - **Never clobber user files.** Always write through `Writer`. Use
   `adopt_legacy=True` only when migrating from an older install of ours.
 - **Merge shared configs, do not replace them.** `load_json` (with `jsonc=True`
-  where needed) then `atomic_write_json`, which keeps a `.engineeringos.bak`.
+  where needed) then `atomic_write_json`, which keeps a `.mide.bak`.
   Touch only the keys you own. Prefer the editor's own CLI when it can register
   MCP servers, so you do not race a running editor.
-- **Idempotent.** A second `eng sync` reports `(0 files changed)` and
+- **Idempotent.** A second `mide sync` reports `(0 files changed)` and
   "already configured".
 - **Stdlib only.** No `pip install`.
 - **Map model tiers explicitly.** `model_tier` is our word, not the editor's.

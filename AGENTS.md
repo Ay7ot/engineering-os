@@ -1,13 +1,13 @@
-# AGENTS.md — EngineeringOS engine repository
+# AGENTS.md — Mide engine repository
 
 Orientation for any AI agent working **on** this repository. For what
-EngineeringOS is and how to install it, read `README.md`.
+Mide is and how to install it, read `README.md`.
 
 ## What this repo is
 
 The public **engine**: rules, editor-neutral agent/skill/command definitions,
 per-editor adapters (stdlib Python), a stdlib-only MCP server, and a bash CLI. It contains **no personal data**. User knowledge lives in
-a separate data directory (`$ENGINEERING_OS_DATA`, default `~/EngineeringOS/data`).
+a separate data directory (`$MIDE_DATA`, default `~/Mide/data`).
 
 ## Layout
 
@@ -20,10 +20,10 @@ a separate data directory (`$ENGINEERING_OS_DATA`, default `~/EngineeringOS/data
 | `commands/*.md` | Slash-command workflows |
 | `adapters/common.py` | Shared adapter layer: source loader/validator, YAML subset, ownership-tracked Writer, JSON helpers |
 | `adapters/<editor>/adapter.py` | One adapter per editor (`opencode`, `claude`); registry in `adapters/__init__.py` |
-| `scripts/eos_sync.py` | `eng sync` / `eng health` entry point that runs the adapters |
-| `mcp/engineering-memory/server.py` | Stdlib-only MCP server over stdio |
-| `scripts/eng` | Bootstrap / health / sync / worktree / repo-protect CLI |
-| `adapters/claude/hooks/eos_guard.py` | PreToolUse guard enforcing agent bash/edit allowlists in Claude Code |
+| `scripts/mide_sync.py` | `mide sync` / `mide health` entry point that runs the adapters |
+| `mcp/mide-memory/server.py` | Stdlib-only MCP server over stdio |
+| `scripts/mide` | Bootstrap / health / sync / worktree / repo-protect CLI |
+| `adapters/claude/hooks/mide_guard.py` | PreToolUse guard enforcing agent bash/edit allowlists in Claude Code |
 | `tests/fixtures/opencode-v1/` | Frozen pre-migration OpenCode files; golden reference for the OpenCode adapter |
 | `tests/` | Hermetic tests. These are what CI runs |
 | `evals/` | Agent evals: 10 deterministic tasks, baseline vs current. Not CI; costs model tokens |
@@ -35,17 +35,17 @@ a separate data directory (`$ENGINEERING_OS_DATA`, default `~/EngineeringOS/data
 ## Commands
 
 ```sh
-bash tests/test_eng.sh          # CLI tests
+bash tests/test_mide.sh          # CLI tests
 python3 tests/test_adapters.py  # neutral source, shared layer, OpenCode golden + install
 bash tests/test_claude_sync.sh  # Claude Code adapter + guard tests
 bash tests/test_mcp.sh          # MCP server tests
 python3 tests/test_ruleset.py   # ruleset config guard
 python3 tests/test_evals.py     # agent eval checks fail on the untouched fixture
-bash -n scripts/eng             # shell syntax
-eng health                      # verify a local install
-eng sync [all|<editor>]         # render + install for each installed editor
-eng sync-opencode / sync-claude # aliases for a single editor
-eng targets                     # which editors are installed
+bash -n scripts/mide             # shell syntax
+mide health                      # verify a local install
+mide sync [all|<editor>]         # render + install for each installed editor
+mide sync-opencode / sync-claude # aliases for a single editor
+mide targets                     # which editors are installed
 ```
 
 There is no build step and no package manager. Nothing to install.
@@ -87,7 +87,7 @@ There is no build step and no package manager. Nothing to install.
 
 ## Memory
 
-When a compatible MCP client is configured, use the `engineering-memory` tools
+When a compatible MCP client is configured, use the `mide-memory` tools
 (`get_project_context`, `search_decisions`, `record_decision`, `record_task`, …)
 to read and update project memory. The engine repo itself is registered in
-EngineeringOS as the `engineering-os` project.
+Mide as the `mide` project.

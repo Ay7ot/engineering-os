@@ -1,7 +1,7 @@
 # <project> — State
 
 Append-only log of meaningful project state changes (newest ideas on top or
-bottom — be consistent). The `engineering-memory` MCP `update_project_state`
+bottom — be consistent). The `mide-memory` MCP `update_project_state`
 tool appends here and mirrors a row into the DB.
 
 ## <ISO timestamp> UTC

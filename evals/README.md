@@ -38,9 +38,9 @@ money. Start with one task, then widen.
 Each config gets its own:
 
 - engine copy: `baseline` is `git archive HEAD`, `current` is the working tree
-- `HOME`, with `~/EngineeringOS` pointing at that engine copy
-- OpenCode config dir (`XDG_CONFIG_HOME`), synced by `eng sync opencode`
-- data dir for `engineering-memory` (`ENGINEERING_OS_DATA`)
+- `HOME`, with `~/Mide` pointing at that engine copy
+- OpenCode config dir (`XDG_CONFIG_HOME`), synced by `mide sync opencode`
+- data dir for `mide-memory` (`MIDE_DATA`)
 
 The provider auth and session DB are shared through a symlink to the real
 `~/.local/share/opencode`, so sessions are recorded in the normal place. Runs
@@ -69,8 +69,8 @@ agent's diff and `git status` behave normally.
 
 ## Results
 
-`/tmp/opencode/eos-evals/results.jsonl` by default, one row per run. Override the
-work root with `EOS_EVAL_WORK`. `--report` prints a per-task table with pass
+`/tmp/opencode/mide-evals/results.jsonl` by default, one row per run. Override the
+work root with `MIDE_EVAL_WORK`. `--report` prints a per-task table with pass
 rate, median wall clock, median cost and median subagent count, then lists tasks
 where the two configs disagree.
 

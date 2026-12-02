@@ -1,6 +1,6 @@
 ---
 name: skill-authoring
-description: Write or improve an EngineeringOS skill so agents load it at the right moment and follow it reliably, and test that it triggers. Use when adding a new skill, changing a skill's scope, or when a skill is being ignored or loaded for the wrong tasks.
+description: Write or improve an Mide skill so agents load it at the right moment and follow it reliably, and test that it triggers. Use when adding a new skill, changing a skill's scope, or when a skill is being ignored or loaded for the wrong tasks.
 metadata:
   audience: lead
 ---
@@ -29,7 +29,7 @@ words a task would actually use, the skill will be skipped.
   Match the shape of the existing skills.
 - Steps an agent can execute and verify. Prefer "run X and check Y" over
   "consider X".
-- Name the tools and other skills it relies on (`engineering-memory` tools,
+- Name the tools and other skills it relies on (`mide-memory` tools,
   `diagrams`, `testing`).
 - Keep it editor-neutral: no editor-specific tool names or paths. Adapters
   handle editor differences.
@@ -58,7 +58,7 @@ words a task would actually use, the skill will be skipped.
 2. Trigger check: write three requests that **should** load the skill and three
    that should **not** (they belong to a neighbouring skill). Read the
    description against each. If any is ambiguous, tighten the description.
-3. Run `eng sync` and confirm the skill appears in each editor.
+3. Run `mide sync` and confirm the skill appears in each editor.
 4. Use it once on a real task and fix whatever step the agent stumbled on.
 
 ## Checklist

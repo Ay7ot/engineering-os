@@ -1,0 +1,435 @@
+#!/usr/bin/env bash
+# Mide bootstrap/health CLI (v0.1). Idempotent.
+set -euo pipefail
+
+MIDE="${MIDE_HOME:-${ENGINEERING_OS_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}}"
+DATA="${MIDE_DATA:-${ENGINEERING_OS_DATA:-$MIDE/data}}"
+PY="$(command -v python3 || true)"
+OC="$(command -v opencode || true)"
+CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+
+log() { printf '[mide] %s\n' "$*"; }
+
+cmd_exists() { command -v "$1" >/dev/null 2>&1; }
+
+# Claude Code counts as installed if the CLI is on PATH or its config dir exists
+# (the desktop app does not put `claude` on PATH).
+has_claude() { cmd_exists claude || [ -d "$CLAUDE_DIR" ]; }
+
+check_deps() {
+  log "Checking dependencies..."
+  local missing=0
+  for c in git python3; do
+    if cmd_exists "$c"; then log "  ok: $c ($(command -v $c))"; else log "  MISSING: $c"; missing=1; fi
+  done
+  [ "$missing" -eq 1 ] && { log "Install missing deps and re-run."; exit 1; }
+  if [ -n "$OC" ]; then log "  ok: opencode ($OC)"; else log "  skip: opencode not found"; fi
+  if has_claude; then log "  ok: Claude Code ($CLAUDE_DIR)"; else log "  skip: Claude Code not found"; fi
+  if [ -z "$OC" ] && ! has_claude; then log "Install OpenCode or Claude Code and re-run."; exit 1; fi
+  log "  python3 has sqlite3: $("$PY" -c 'import sqlite3,sys; print("yes")' 2>/dev/null || echo no)"
+}
+
+ensure_mide() {
+  log "Ensuring engine at $MIDE (public, no personal data) ..."
+  for d in mcp/mide-memory adapters agents skills commands scripts templates; do
+    mkdir -p "$MIDE/$d"
+  done
+  log "Ensuring data at $DATA (private; version-control this separately) ..."
+  mkdir -p "$DATA"/{projects,knowledge/{architecture,engineering,technologies,patterns},decisions,research,tasks,state,memory}
+  if [ -f "$MIDE/USER.example.md" ] && [ ! -f "$DATA/USER.md" ]; then
+    cp "$MIDE/USER.example.md" "$DATA/USER.md"
+    log "  seeded $DATA/USER.md from USER.example.md (edit it)"
+  fi
+  if [ ! -d "$DATA/.git" ]; then log "  hint: 'git init' inside $DATA and push to a PRIVATE repo to back it up"; else log "  data git repo present"; fi
+}
+
+setup_shell_alias() {
+  local rc="$HOME/.zshrc"
+  if [ -f "$HOME/.bashrc" ] && [ ! -f "$rc" ]; then rc="$HOME/.bashrc"; fi
+  [ -f "$rc" ] || return 0
+  if grep -q 'alias mide=' "$rc" 2>/dev/null; then
+    log "  mide alias already present in $rc (skipped)"
+    return 0
+  fi
+  if grep -q 'alias eng=' "$rc" 2>/dev/null; then
+    cp "$rc" "$rc.mide.bak"
+    "$PY" - "$rc" "$MIDE/scripts/mide" <<'PY'
+import re
+import sys
+
+path, target = sys.argv[1], sys.argv[2]
+lines = open(path, encoding="utf-8").read().splitlines()
+out = []
+for line in lines:
+    if re.match(r"^\s*alias eng=", line):
+        if out and out[-1].strip() == "# EngineeringOS":
+            out.pop()
+        continue
+    out.append(line)
+out.append("# Mide")
+out.append(f'alias mide="{target}"')
+open(path, "w", encoding="utf-8").write("\n".join(out) + "\n")
+PY
+    log "  replaced 'eng' alias with 'mide' in $rc (backup: $rc.mide.bak)"
+    return 0
+  fi
+  printf '\n# Mide\nalias mide="%s"\n' "$MIDE/scripts/mide" >> "$rc"
+  log "  added 'mide' alias to $rc (shell reload needed)"
+}
+
+mide_sync() { # $1 action, $2 target
+  "$PY" "$MIDE/scripts/mide_sync.py" "$1" --target "${2:-all}" --engine "$MIDE" --data "$DATA" --python "$PY"
+}
+
+health_checks() {
+  log "Health checks..."
+  log "  Engine: $MIDE"
+  log "  Data:   $DATA"
+  log "  MCP server: "
+  if ! printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | MIDE_DATA="$DATA" "$PY" "$MIDE/mcp/mide-memory/server.py" >/dev/null 2>&1; then
+    log "    FAIL: mide-memory MCP did not respond"
+  else
+    log "    ok: mide-memory MCP responds (tools/list)"
+  fi
+  if [ -f "$DATA/memory/mide_memory.db" ]; then
+    log "  Memory DB: present (mide_memory.db)"
+  elif [ -f "$DATA/memory/engineering_memory.db" ]; then
+    log "  Memory DB: legacy present (engineering_memory.db; migrates on first use)"
+  else
+    log "  Memory DB: missing (auto-creates)"
+  fi
+  mide_sync health all || log "  editor health check failed"
+  log "  Note: restart your editors to load new agents/skills/commands/MCP."
+}
+
+# --- worktree subcommand ---
+wt_usage() { log "usage: mide worktree {new|list|close} ..."; }
+
+wt_slug() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9][^a-z0-9]*/-/g; s/^-//; s/-$//'; }
+
+wt_repo_root() { # $1 path -> absolute repo toplevel (validates it is a git repo)
+  git -C "${1:-$PWD}" rev-parse --show-toplevel 2>/dev/null || { log "not a git repo: ${1:-$PWD}" >&2; return 1; }
+}
+
+detect_base() { # $1 repo root, $2 optional explicit base -> prints branch
+  local root="$1" base="${2:-}"
+  [ -n "$base" ] && { printf '%s' "$base"; return 0; }
+  local head
+  head="$(git -C "$root" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+  [ -n "$head" ] && { printf '%s' "${head#origin/}"; return 0; }
+  local c
+  for c in main dev master develop trunk; do
+    if git -C "$root" rev-parse --verify --quiet "refs/heads/$c" >/dev/null 2>&1; then printf '%s' "$c"; return 0; fi
+    if git -C "$root" rev-parse --verify --quiet "refs/remotes/origin/$c" >/dev/null 2>&1; then printf 'origin/%s' "$c"; return 0; fi
+  done
+  return 1
+}
+
+wt_upsert() { # $1 project, $2 name, $3 type, $4 branch, $5 path, $6 base, $7 status
+  local project="$1" name="$2" type="$3" branch="$4" path="$5" base="$6" status="$7"
+  local dir="$DATA/projects/$project"
+  local f="$dir/worktrees.md"
+  mkdir -p "$dir"
+  if [ ! -f "$f" ]; then
+    printf '# Worktrees — %s\n\n| name | type | branch | path | base | status | created |\n|---|---|---|---|---|---|---|\n' "$project" > "$f"
+  fi
+  if grep -q "^| $name |" "$f"; then
+    awk -v n=" $name " -v s=" $status " 'BEGIN{FS=OFS="|"} $2==n {$7=s} {print}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  else
+    printf '| %s | %s | %s | %s | %s | %s | %s |\n' "$name" "$type" "$branch" "$path" "$base" "$status" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$f"
+  fi
+  log "registry: $f"
+}
+
+wt_set_status() { # $1 project $2 name $3 status
+  local f="$DATA/projects/$1/worktrees.md"
+  [ -f "$f" ] || return 1
+  awk -v n=" $2 " -v s=" $3 " 'BEGIN{FS=OFS="|"} $2==n {$7=s} {print}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+}
+
+wt_new() { # mide worktree new <name> [--repo <path>] [--type feat|fix|chore] [--base <branch>] [--branch <override>] [--project <name>]
+  local name="" repo="$PWD" type="feat" base="" branch="" project=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --repo) repo="${2:?--repo needs a value}"; shift 2 ;;
+      --type) type="${2:?--type needs a value}"; shift 2 ;;
+      --base) base="${2:?--base needs a value}"; shift 2 ;;
+      --branch) branch="${2:?--branch needs a value}"; shift 2 ;;
+      --project) project="${2:?--project needs a value}"; shift 2 ;;
+      -*) log "unknown option: $1"; wt_usage; return 1 ;;
+      *) [ -z "$name" ] && name="$1" || { log "unexpected argument: $1"; wt_usage; return 1; }; shift ;;
+    esac
+  done
+  [ -z "$name" ] && { log "name required"; wt_usage; return 1; }
+  case "$type" in feat|fix|chore) ;; *) log "invalid type: $type (use feat|fix|chore)"; return 1 ;; esac
+  local root slug b wtpath
+  root="$(wt_repo_root "$repo")" || return 1
+  slug="$(wt_slug "$name")"
+  [ -z "$slug" ] && { log "invalid name (slug empty): $name"; return 1; }
+  branch="${branch:-$type/$slug}"
+  if git -C "$root" rev-parse --verify --quiet "refs/heads/$branch" >/dev/null 2>&1; then
+    log "branch already exists: $branch (use --branch override)"
+    return 1
+  fi
+  b="$(detect_base "$root" "$base")" || { log "could not detect base branch; pass --base <branch>"; return 1; }
+  wtpath="$(dirname "$root")/$(basename "$root")-$slug-wt"
+  if git -C "$root" worktree list --porcelain 2>/dev/null | grep -q "^worktree $wtpath$"; then
+    local existing_branch
+    existing_branch="$(git -C "$root" worktree list --porcelain 2>/dev/null | grep -A2 "^worktree $wtpath$" | grep '^branch ' | sed 's/^branch refs\/heads\///' | head -1)"
+    if [ -n "$existing_branch" ] && [ "$existing_branch" != "$branch" ]; then
+      log "worktree path already exists for branch $existing_branch: $wtpath"
+      log "refusing to reuse it for $branch — pick a different name or --branch"
+      return 1
+    fi
+    log "worktree already exists: $wtpath (skipping)"
+  else
+    git -C "$root" worktree add -b "$branch" "$wtpath" "$b" || return 1
+  fi
+  project="${project:-$(wt_slug "$(basename "$root")")}"
+  wt_upsert "$project" "$slug" "$type" "$branch" "$wtpath" "$b" "active"
+  log "project: $project"
+  log "branch: $branch"
+  log "path: $wtpath"
+  log "base: $b"
+}
+
+wt_list() { # mide worktree list [--repo <path>] [--project <name>]
+  local repo="$PWD" project=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --repo) repo="${2:?--repo needs a value}"; shift 2 ;;
+      --project) project="${2:?--project needs a value}"; shift 2 ;;
+      -*) log "unknown option: $1"; wt_usage; return 1 ;;
+      *) log "unexpected argument: $1"; wt_usage; return 1 ;;
+    esac
+  done
+  local root
+  root="$(wt_repo_root "$repo")" || return 1
+  project="${project:-$(wt_slug "$(basename "$root")")}"
+  local f="$DATA/projects/$project/worktrees.md"
+  if [ -f "$f" ]; then
+    log "registry: $f"
+    cat "$f"
+  else
+    log "no registry yet for $project"
+  fi
+  log "git worktree list:"
+  git -C "$root" worktree list
+}
+
+wt_close() { # mide worktree close <name|branch> [--repo <path>] [--project <name>] [--force] [--delete-branch]
+  local name="" repo="$PWD" project="" force=0 delete_branch=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --repo) repo="${2:?--repo needs a value}"; shift 2 ;;
+      --project) project="${2:?--project needs a value}"; shift 2 ;;
+      --force) force=1; shift ;;
+      --delete-branch) delete_branch=1; shift ;;
+      -*) log "unknown option: $1"; wt_usage; return 1 ;;
+      *) [ -z "$name" ] && name="$1" || { log "unexpected argument: $1"; wt_usage; return 1; }; shift ;;
+    esac
+  done
+  [ -z "$name" ] && { log "name required"; wt_usage; return 1; }
+  local root
+  root="$(wt_repo_root "$repo")" || return 1
+  project="${project:-$(wt_slug "$(basename "$root")")}"
+  local f="$DATA/projects/$project/worktrees.md"
+  local wtpath="" branch="" type="" base=""
+  if [ -f "$f" ]; then
+    local row
+    row="$(awk -v n=" $name " 'BEGIN{FS="|"} $2==n {print}' "$f" | head -1)"
+    if [ -n "$row" ]; then
+      wtpath="$(printf '%s\n' "$row" | awk -F'|' '{gsub(/^ +| +$/, "", $5); print $5}')"
+      branch="$(printf '%s\n' "$row" | awk -F'|' '{gsub(/^ +| +$/, "", $4); print $4}')"
+      type="$(printf '%s\n' "$row" | awk -F'|' '{gsub(/^ +| +$/, "", $3); print $3}')"
+      base="$(printf '%s\n' "$row" | awk -F'|' '{gsub(/^ +| +$/, "", $6); print $6}')"
+    fi
+  fi
+  if [ -z "$wtpath" ]; then
+    wtpath="$(git -C "$root" worktree list --porcelain 2>/dev/null | grep -B2 "branch refs/heads/$name" | grep "^worktree " | sed 's/^worktree //' | head -1 || true)"
+    branch="$name"
+  fi
+  [ -z "$wtpath" ] && { log "no worktree found for '$name'"; return 1; }
+  if [ "$force" -eq 0 ] && [ -n "$(git -C "$wtpath" status --porcelain 2>/dev/null)" ]; then
+    log "worktree has uncommitted changes; commit or stash first, or pass --force"
+    return 1
+  fi
+  if [ "$force" -eq 1 ]; then
+    git -C "$root" worktree remove --force "$wtpath" || return 1
+  else
+    git -C "$root" worktree remove "$wtpath" || return 1
+  fi
+  if [ "$delete_branch" -eq 1 ] && [ -n "$branch" ]; then
+    if ! git -C "$root" branch -d "$branch" 2>/dev/null; then
+      if [ "$force" -eq 1 ]; then
+        git -C "$root" branch -D "$branch" || true
+      else
+        log "branch $branch not fully merged — left in place (use --force)"
+      fi
+    fi
+  fi
+  if [ -n "$type" ]; then
+    wt_set_status "$project" "$name" "closed"
+  fi
+  log "closed $name: $wtpath"
+}
+
+wt_main() { # dispatcher
+  local cmd="${1:-}"
+  [ -z "$cmd" ] && { wt_usage; return 1; }
+  shift
+  case "$cmd" in
+    new) wt_new "$@" ;;
+    list) wt_list "$@" ;;
+    close) wt_close "$@" ;;
+    *) wt_usage; return 1 ;;
+  esac
+}
+
+# --- repo-protect subcommand ---
+# Applies .github/ruleset.json to the GitHub repo via the `gh` CLI. Idempotent:
+# a ruleset with the same name is updated in place, never duplicated.
+rp_usage() {
+  cat <<'USAGE'
+usage: mide repo-protect [--check] [--repo <owner/name>] [--file <path>]
+
+  Applies the branch-protection ruleset to GitHub. The ruleset source of truth
+  is .github/ruleset.json in this repo.
+
+  --check   Only report whether GitHub matches the file. Changes nothing.
+  --repo    Target repo as owner/name (default: the origin remote of $MIDE).
+  --file    Ruleset JSON path (default: $MIDE/.github/ruleset.json).
+
+  Requires `gh` installed and authenticated with admin rights on the repo.
+USAGE
+}
+
+rp_repo_from_origin() {
+  git -C "$MIDE" config --get remote.origin.url 2>/dev/null | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##'
+}
+
+rp_main() {
+  local check=0 repo="" file=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --check) check=1; shift ;;
+      --repo) repo="${2:?--repo needs owner/name}"; shift 2 ;;
+      --file) file="${2:?--file needs a path}"; shift 2 ;;
+      -h|--help) rp_usage; return 0 ;;
+      *) log "unknown option: $1"; rp_usage; return 1 ;;
+    esac
+  done
+  file="${file:-$MIDE/.github/ruleset.json}"
+  [ -f "$file" ] || { log "ruleset file not found: $file"; return 1; }
+  if ! cmd_exists gh; then
+    log "gh (GitHub CLI) not found. Install it and run 'gh auth login' (needs admin on the repo)."
+    return 1
+  fi
+  [ -n "$repo" ] || repo="$(rp_repo_from_origin || true)"
+  # Accept only owner/name; reject anything else (bad remote, injected path, etc.).
+  case "$repo" in
+    *[!A-Za-z0-9_.\/-]*|*/*/*|*/|/*|"") repo="" ;;
+  esac
+  [ -n "$repo" ] || { log "could not determine a valid owner/name repo; pass --repo <owner/name>"; return 1; }
+  log "ruleset file: $file"
+  log "target repo:  $repo"
+
+  if [ "$check" -eq 1 ]; then
+    python3 - "$file" "$repo" <<'PYEOF'
+import json, subprocess, sys
+file, repo = sys.argv[1], sys.argv[2]
+want = json.load(open(file, encoding="utf-8"))
+raw = subprocess.run(["gh", "api", f"repos/{repo}/rulesets"], capture_output=True, text=True)
+if raw.returncode != 0:
+    print(f"  cannot read rulesets: {raw.stderr.strip()}")
+    sys.exit(1)
+existing = json.loads(raw.stdout or "[]")
+match = next((r for r in existing if r.get("name") == want.get("name")), None)
+if match is None:
+    print(f"  DRIFT: no ruleset named '{want['name']}' on {repo}")
+    sys.exit(1)
+detail = subprocess.run(["gh", "api", f"repos/{repo}/rulesets/{match['id']}"], capture_output=True, text=True)
+cur = json.loads(detail.stdout) if detail.returncode == 0 else {}
+
+def project(value, template):
+    """Keep only the structure the desired file declares, so GitHub's extra
+    read-only fields (e.g. integration_id, echoed defaults) do not read as drift."""
+    if isinstance(template, dict):
+        if not isinstance(value, dict):
+            return value
+        return {k: project(value.get(k), v) for k, v in template.items()}
+    if isinstance(template, list):
+        if not isinstance(value, list):
+            return value
+        # Rules are matched by 'type' where present, else by position.
+        if template and all(isinstance(t, dict) and "type" in t for t in template):
+            by_type = {r.get("type"): r for r in value if isinstance(r, dict)}
+            return [project(by_type.get(t.get("type")), t) for t in template]
+        return [project(value[i] if i < len(value) else None, t) for i, t in enumerate(template)]
+    return value
+
+def norm_bypass(actors):
+    return sorted(
+        f"{a.get('actor_type')}:{a.get('actor_id')}:{a.get('bypass_mode')}" for a in actors
+    )
+
+diffs = []
+if project(cur.get("rules", []), want.get("rules", [])) != want.get("rules", []):
+    diffs.append("rules differ")
+if norm_bypass(cur.get("bypass_actors", [])) != norm_bypass(want.get("bypass_actors", [])):
+    diffs.append("bypass_actors differ")
+if cur.get("enforcement") != want.get("enforcement"):
+    diffs.append(f"enforcement: {cur.get('enforcement')} != {want.get('enforcement')}")
+want_ref = want.get("conditions", {}).get("ref_name", {}).get("include", [])
+cur_ref = cur.get("conditions", {}).get("ref_name", {}).get("include", [])
+if sorted(want_ref) != sorted(cur_ref):
+    diffs.append(f"ref_name.include: {cur_ref} != {want_ref}")
+if diffs:
+    print("  DRIFT: " + "; ".join(diffs))
+    sys.exit(1)
+print(f"  IN SYNC: ruleset '{want['name']}' matches {file}")
+PYEOF
+    return $?
+  fi
+
+  python3 - "$file" "$repo" <<'PYEOF'
+import json, subprocess, sys, tempfile, os
+file, repo = sys.argv[1], sys.argv[2]
+want = json.load(open(file, encoding="utf-8"))
+name = want.get("name")
+raw = subprocess.run(["gh", "api", f"repos/{repo}/rulesets"], capture_output=True, text=True)
+if raw.returncode != 0:
+    print(f"  cannot read rulesets: {raw.stderr.strip()}")
+    sys.exit(1)
+existing = json.loads(raw.stdout or "[]")
+match = next((r for r in existing if r.get("name") == name), None)
+method = ["-X", "PUT", f"repos/{repo}/rulesets/{match['id']}"] if match else ["-X", "POST", f"repos/{repo}/rulesets"]
+action = "updated" if match else "created"
+fd, tmp = tempfile.mkstemp(suffix=".json")
+with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    json.dump(want, fh)
+try:
+    res = subprocess.run(["gh", "api", *method, "--input", tmp], capture_output=True, text=True)
+finally:
+    os.unlink(tmp)
+if res.returncode != 0:
+    print(f"  FAIL: {res.stderr.strip()}")
+    sys.exit(1)
+print(f"  OK: ruleset '{name}' {action} on {repo}")
+PYEOF
+}
+
+case "${1:-health}" in
+  setup)
+    check_deps; ensure_mide
+    mide_sync sync all
+    setup_shell_alias; health_checks ;;
+  health) health_checks ;;
+  sync) shift; mide_sync sync "${1:-all}" ;;
+  sync-opencode) mide_sync sync opencode ;;
+  sync-claude) mide_sync sync claude ;;
+  targets) mide_sync targets ;;
+  worktree) shift; wt_main "$@";;
+  repo-protect) shift; rp_main "$@";;
+  *) echo "usage: mide {setup|health|sync [all|<editor>]|sync-opencode|sync-claude|targets|worktree|repo-protect}" ;;
+esac

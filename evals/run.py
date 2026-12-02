@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the EngineeringOS agent eval.
+"""Run the Mide agent eval.
 
 Phase 0 of the subagent review: measure a task-completion baseline before
 changing routing. The harness is not part of CI. It costs real model tokens.
@@ -31,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 # Keep the work tree outside ROOT. OpenCode walks up to the enclosing git repo,
 # so a sandbox under the engine makes the engine the project.
-WORK = Path(os.environ.get("EOS_EVAL_WORK", "/tmp/opencode/eos-evals"))
+WORK = Path(os.environ.get("MIDE_EVAL_WORK", "/tmp/opencode/mide-evals"))
 RESULTS = WORK / "results.jsonl"
 DB = Path.home() / ".local" / "share" / "opencode" / "opencode.db"
 SCHEMA_VERSION = 1
@@ -92,17 +92,17 @@ def prepare_home(name: str, engine: Path) -> tuple[Path, Path]:
         linked.symlink_to(DB.parent, target_is_directory=True)
     else:
         linked.mkdir()
-    (home / "EngineeringOS").symlink_to(engine, target_is_directory=True)
+    (home / "Mide").symlink_to(engine, target_is_directory=True)
     config_home = home / ".config"
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(config_home),
                XDG_DATA_HOME=str(home / ".local" / "share"),
-               ENGINEERING_OS_DATA=str(engine / "data"))
-    proc = subprocess.run([str(engine / "scripts" / "eng"), "sync", "opencode"],
+               MIDE_DATA=str(engine / "data"))
+    proc = subprocess.run([str(engine / "scripts" / "mide"), "sync", "opencode"],
                           cwd=engine, env=env, capture_output=True, text=True, timeout=300)
     if proc.returncode != 0:
         log(proc.stdout)
         log(proc.stderr)
-        raise SystemExit(f"eng sync failed for {name}")
+        raise SystemExit(f"mide sync failed for {name}")
     _rewrite_engine_paths(config_home / "opencode", engine)
     real_service = Path.home() / ".config" / "opencode" / "service.json"
     if real_service.is_file():
@@ -129,11 +129,11 @@ def flatten_models(agents_dir: Path, model: str | None) -> None:
 def _rewrite_engine_paths(config_dir: Path, engine: Path) -> None:
     """Point the installed prompts at this config's engine copy.
 
-    The source prompts use `~/EngineeringOS`. A model expands `~` from what it
+    The source prompts use `~/Mide`. A model expands `~` from what it
     knows, not from our env, so an absolute path is the only reliable isolation.
     """
     target = str(engine.resolve())
-    old = ("~/EngineeringOS", "/home/ayomide/EngineeringOS")
+    old = ("~/Mide", "/home/ayomide/Mide")
     for path in config_dir.rglob("*"):
         if not path.is_file() or path.suffix not in {".md", ".json", ".jsonc"}:
             continue
@@ -225,13 +225,13 @@ def run_one(config: str, task, index: int, engine: Path, home: Path,
     baseline = prepare(repo, task)
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(config_home),
                XDG_DATA_HOME=str(home / ".local" / "share"), PWD=str(repo),
-               ENGINEERING_OS_DATA=str(engine / "data"),
+               MIDE_DATA=str(engine / "data"),
                PYTHONPATH=str(repo), NO_COLOR="1",
-               GIT_AUTHOR_NAME="EngineeringOS Eval", GIT_AUTHOR_EMAIL="eval@example.invalid",
-               GIT_COMMITTER_NAME="EngineeringOS Eval", GIT_COMMITTER_EMAIL="eval@example.invalid")
+               GIT_AUTHOR_NAME="Mide Eval", GIT_AUTHOR_EMAIL="eval@example.invalid",
+               GIT_COMMITTER_NAME="Mide Eval", GIT_COMMITTER_EMAIL="eval@example.invalid")
     _git(repo, env)
     prompt = ("You are in an isolated evaluation sandbox. Your working directory is the project under "
-              "evaluation; work only inside it. Do not read or edit the EngineeringOS engine repository. "
+              "evaluation; work only inside it. Do not read or edit the Mide engine repository. "
               "Complete the task without asking questions; make reasonable assumptions. Do not access "
               "the network.\n\n" + task.prompt)
     # A static title skips OpenCode's title-generation call, which uses a small

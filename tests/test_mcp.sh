@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Tests for the engineering-memory MCP server. Hermetic: uses a temp data dir.
+# Tests for the mide-memory MCP server. Hermetic: uses a temp data dir.
 # Run: bash tests/test_mcp.sh
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SERVER="$REPO_ROOT/mcp/engineering-memory/server.py"
+SERVER="$REPO_ROOT/mcp/mide-memory/server.py"
 
 pass=0
 fail=0
@@ -17,17 +17,18 @@ expect_contains() { # $1 desc, $2 needle, $3 haystack
     *) no "$1 (missing [$2])" ;;
   esac
 }
+expect_file() { if [ -f "$2" ]; then ok "$1"; else no "$1 ($2 missing)"; fi; }
 
 echo "test_mcp: syntax"
 if python3 -m py_compile "$SERVER"; then ok "server.py compiles"; else no "server.py compiles"; fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-export ENGINEERING_OS_DATA="$TMP/data"
+export MIDE_DATA="$TMP/data"
 
 # Send a sequence of newline-delimited JSON-RPC requests, collect the responses.
 rpc() { # stdin lines -> stdout
-  ENGINEERING_OS_DATA="$TMP/data" python3 "$SERVER"
+  MIDE_DATA="$TMP/data" python3 "$SERVER"
 }
 
 out="$(
@@ -38,7 +39,7 @@ out="$(
 )"
 
 expect_contains "initialize returns serverInfo" '"serverInfo"' "$out"
-expect_contains "initialize names the server" '"engineering-memory"' "$out"
+expect_contains "initialize names the server" '"mide-memory"' "$out"
 expect_contains "tools/list returns search_knowledge" '"search_knowledge"' "$out"
 expect_contains "tools/list returns record_decision" '"record_decision"' "$out"
 expect_contains "tools/list returns update_project_state" '"update_project_state"' "$out"
@@ -53,7 +54,7 @@ out="$(
 expect_contains "record_decision returns an id" '"id"' "$out"
 expect_contains "record_decision writes a path" 'decisions/' "$out"
 
-if [ -f "$TMP/data/memory/engineering_memory.db" ]; then
+if [ -f "$TMP/data/memory/mide_memory.db" ]; then
   ok "SQLite db auto-created"
 else
   no "SQLite db auto-created"
@@ -111,10 +112,10 @@ in="$(
   call 4 update_task '{"id":2,"status":"cancelled"}'
   call 5 update_task '{"id":3,"status":"done"}'
 )"
-printf '%s\n' "$in" | ENGINEERING_OS_DATA="$TMP/data-tasks" python3 "$SERVER" >/dev/null
+printf '%s\n' "$in" | MIDE_DATA="$TMP/data-tasks" python3 "$SERVER" >/dev/null
 for tool in get_project_context get_project_state get_active_tasks; do
   key=open_tasks; [ "$tool" = get_active_tasks ] && key=tasks
-  j="$(call 9 "$tool" '{"project":"demo"}' | ENGINEERING_OS_DATA="$TMP/data-tasks" python3 "$SERVER" | tool_json 9)"
+  j="$(call 9 "$tool" '{"project":"demo"}' | MIDE_DATA="$TMP/data-tasks" python3 "$SERVER" | tool_json 9)"
   check_py "$tool lists only the open task" "[t['title'] for t in d['$key']] == ['Keep me']" "$j"
 done
 
@@ -124,7 +125,7 @@ out="$(
     call 1 record_task '{"title":"T","project":"demo","details":"line one"}'
     call 2 update_task '{"id":1,"status":"open","append_details":"line two"}'
     call 3 update_task '{"id":1,"status":"done","append_details":"Closed: shipped"}'
-  } | ENGINEERING_OS_DATA="$TMP/data-append" python3 "$SERVER"
+  } | MIDE_DATA="$TMP/data-append" python3 "$SERVER"
 )"
 j="$(printf '%s\n' "$out" | tool_json 3)"
 check_py "append_details appends on new lines" \
@@ -136,7 +137,7 @@ out="$(
     call 3 update_task '{"id":1,"status":"open","details":"replaced"}'
     call 4 update_task '{"id":1,"status":"open"}'
     call 5 update_task '{"id":1,"status":"open","details":"x","append_details":"y"}'
-  } | ENGINEERING_OS_DATA="$TMP/data-append2" python3 "$SERVER" 2>/dev/null
+  } | MIDE_DATA="$TMP/data-append2" python3 "$SERVER" 2>/dev/null
 )"
 j="$(printf '%s\n' "$out" | tool_json 2)"
 check_py "append_details on empty details adds no blank line" "d['task']['details'] == 'first'" "$j"
@@ -146,9 +147,9 @@ j="$(printf '%s\n' "$out" | tool_json 4)"
 check_py "no details keeps existing details" "d['task']['details'] == 'replaced'" "$j"
 j="$(printf '%s\n' "$out" | tool_json 5)"
 check_py "details + append_details together is rejected" "'error' in d" "$j"
-j="$(call 1 update_task '{"id":1,"status":"open"}' | ENGINEERING_OS_DATA="$TMP/data-append2" python3 "$SERVER" | tool_json 1)"
+j="$(call 1 update_task '{"id":1,"status":"open"}' | MIDE_DATA="$TMP/data-append2" python3 "$SERVER" | tool_json 1)"
 check_py "rejected call changed nothing" "d['task']['details'] == 'replaced'" "$j"
-j="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | ENGINEERING_OS_DATA="$TMP/data-append2" python3 "$SERVER")"
+j="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | MIDE_DATA="$TMP/data-append2" python3 "$SERVER")"
 check_py "update_task schema declares append_details" \
     "'append_details' in [t for t in d['result']['tools'] if t['name']=='update_task'][0]['inputSchema']['properties']" "$j"
 
@@ -160,14 +161,14 @@ out="$(
     call 3 get_project_state '{"project":"demo"}'
     call 4 update_project_state '{"project":"demo","state":"three","status":"paused"}'
     call 5 get_project_state '{"project":"demo"}'
-  } | ENGINEERING_OS_DATA="$TMP/data-status" python3 "$SERVER"
+  } | MIDE_DATA="$TMP/data-status" python3 "$SERVER"
 )"
 j="$(printf '%s\n' "$out" | tool_json 3)"
 check_py "omitted status keeps previous status" "d['db']['status'] == 'active' and 'two' in d['db']['state']" "$j"
 j="$(printf '%s\n' "$out" | tool_json 5)"
 check_py "explicit status still updates" "d['db']['status'] == 'paused'" "$j"
-call 1 update_project_state '{"project":"fresh","state":"hi"}' | ENGINEERING_OS_DATA="$TMP/data-status" python3 "$SERVER" >/dev/null
-j="$(call 1 get_project_state '{"project":"fresh"}' | ENGINEERING_OS_DATA="$TMP/data-status" python3 "$SERVER" | tool_json 1)"
+call 1 update_project_state '{"project":"fresh","state":"hi"}' | MIDE_DATA="$TMP/data-status" python3 "$SERVER" >/dev/null
+j="$(call 1 get_project_state '{"project":"fresh"}' | MIDE_DATA="$TMP/data-status" python3 "$SERVER" | tool_json 1)"
 check_py "new project without status stores empty status" "d['db']['status'] == ''" "$j"
 
 echo "test_mcp: long state.md returns the newest entries"
@@ -183,7 +184,7 @@ PY
 echo "# demo — Context" > "$D/projects/demo/context.md"
 for tool in get_project_state get_project_context; do
   key=state_file; [ "$tool" = get_project_context ] && key=state
-  raw="$(call 1 "$tool" '{"project":"demo"}' | ENGINEERING_OS_DATA="$D" python3 "$SERVER")"
+  raw="$(call 1 "$tool" '{"project":"demo"}' | MIDE_DATA="$D" python3 "$SERVER")"
   printf '%s\n' "$raw" | python3 -c 'import json,sys; t=json.loads(sys.stdin.readline())["result"]["content"][0]["text"]; json.loads(t); assert len(t) <= 12000' \
     && ok "$tool: response is complete JSON within the limit" || no "$tool: response is complete JSON within the limit"
   j="$(printf '%s\n' "$raw" | tool_json 1)"
@@ -192,7 +193,7 @@ for tool in get_project_state get_project_context; do
   check_py "$tool: cut lands on an entry boundary" \
     "d['$key'].split(chr(10), 1)[1].startswith('## ')" "$j"
 done
-j="$(call 1 get_project_state '{"project":"demo"}' | ENGINEERING_OS_DATA="$TMP/data-status" python3 "$SERVER" | tool_json 1)"
+j="$(call 1 get_project_state '{"project":"demo"}' | MIDE_DATA="$TMP/data-status" python3 "$SERVER" | tool_json 1)"
 check_py "short state.md is returned untouched" "'state_truncated' not in d and d['state_file'].startswith('# demo')" "$j"
 
 # Unknown tool must return an error, not crash the process.
@@ -203,6 +204,34 @@ out="$(
   } | rpc 2>&1 || true
 )"
 expect_contains "unknown tool returns an error" '"error"' "$out"
+
+echo "test_mcp: legacy env and DB migration"
+LEG="$TMP/legacy"
+mkdir -p "$LEG/memory"
+python3 - "$LEG/memory/engineering_memory.db" <<'PY'
+import sqlite3
+import sys
+
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE IF NOT EXISTS project_state(project TEXT PRIMARY KEY, status TEXT DEFAULT '', "
+            "state TEXT DEFAULT '', updated_at TEXT NOT NULL)")
+con.execute("INSERT OR REPLACE INTO project_state(project,status,state,updated_at) "
+            "VALUES('engineering-os','','hello','2026-01-01T00:00:00+00:00')")
+con.commit()
+con.close()
+PY
+out="$(
+  printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
+    | env -u MIDE_DATA ENGINEERING_OS_DATA="$LEG" python3 "$SERVER"
+)"
+expect_contains "legacy env initializes the server" '"mide-memory"' "$out"
+j="$(
+  printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_project_state","arguments":{"project":"engineering-os"}}}' \
+    | env -u MIDE_DATA ENGINEERING_OS_DATA="$LEG" python3 "$SERVER" | tool_json 1
+)"
+check_py "legacy DB is readable" "d['project'] == 'engineering-os'" "$j"
+expect_file "new DB created" "$LEG/memory/mide_memory.db"
+expect_file "legacy DB kept" "$LEG/memory/engineering_memory.db"
 
 echo
 echo "test_mcp: $pass passed, $fail failed"

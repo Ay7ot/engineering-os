@@ -12,7 +12,7 @@ metadata:
 - Verifying APIs, versions, or configuration formats against current docs.
 
 ## Procedure
-1. Search EngineeringOS knowledge/decisions/research first (`engineering-memory` MCP). Do not redo prior work.
+1. Search Mide knowledge/decisions/research first (`mide-memory` MCP). Do not redo prior work.
 2. Prefer primary sources in this order:
    - Official documentation
    - Official source code / first-party repos
@@ -51,7 +51,7 @@ metadata:
 - Persist reusable findings via `record_research`.
 
 ## Checklist
-- [ ] Checked EngineeringOS for prior work
+- [ ] Checked Mide for prior work
 - [ ] Consulted primary sources
 - [ ] Version verified against project manifest
 - [ ] Risks/limitations identified

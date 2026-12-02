@@ -16,8 +16,8 @@ metadata:
 - Explicit dependencies between tasks; no silent coupling.
 - Acceptance criteria per task, verifiable deterministically (tests, typecheck, lint, build).
 - Phases ordered by dependency and risk; de-risk early (build the risky/thin slice first).
-- Identify parallelizable tasks; specify each worktree with `eng worktree new` (branch/worktree naming stays as-is) for the lead or builder to create, and track explicit ownership/branch/worktree/dependencies/merge state. This skill grants no shell access; if your agent cannot run bash, put the exact commands in the plan.
-- Register tasks on the blackboard (`engineering-memory` `record_task`) with owner + status.
+- Identify parallelizable tasks; specify each worktree with `mide worktree new` (branch/worktree naming stays as-is) for the lead or builder to create, and track explicit ownership/branch/worktree/dependencies/merge state. This skill grants no shell access; if your agent cannot run bash, put the exact commands in the plan.
+- Register tasks on the blackboard (`mide-memory` `record_task`) with owner + status.
 - Keep IN/OUT of scope explicit.
 
 ## Output: implementation plan
