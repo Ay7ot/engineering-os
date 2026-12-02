@@ -241,6 +241,14 @@ if [ ! -e "$TMP/data-guard/escape" ]; then ok "no directory outside projects"; e
 out="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_project_context","arguments":{"project":"../../etc"}}}' \
   | MIDE_DATA="$TMP/data-guard" python3 "$SERVER" 2>&1 || true)"
 expect_contains "parent project rejected" "invalid project name" "$out"
+j="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"update_project_state","arguments":{"project":"My App","state":"hi"}}}' \
+  | MIDE_DATA="$TMP/data-breadth" python3 "$SERVER" | tool_json 1)"
+check_py "project with a space accepted" "d['ok'] is True and d['project'] == 'My App'" "$j"
+expect_file "space project dir created" "$TMP/data-breadth/projects/My App/state.md"
+j="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"update_project_state","arguments":{"project":"café","state":"hi"}}}' \
+  | MIDE_DATA="$TMP/data-breadth" python3 "$SERVER" | tool_json 1)"
+check_py "unicode project accepted" "d['ok'] is True and d['project'] == 'café'" "$j"
+expect_file "unicode project dir created" "$TMP/data-breadth/projects/café/state.md"
 
 echo "test_mcp: data root and DB permissions"
 out="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
@@ -269,6 +277,11 @@ out="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"n
 expect_contains "corrupt legacy returns an error" '"error"' "$out"
 expect_contains "corrupt legacy copy failure is reported" "could not copy legacy DB" "$out"
 if [ ! -e "$COR/memory/mide_memory.db" ]; then ok "no empty DB created"; else no "no empty DB created"; fi
+
+echo "test_mcp: old MCP shim forwards"
+out="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
+  | MIDE_DATA="$TMP/data-shim" python3 "$REPO_ROOT/mcp/engineering-memory/server.py")"
+expect_contains "old server shim responds" '"mide-memory"' "$out"
 
 echo
 echo "test_mcp: $pass passed, $fail failed"

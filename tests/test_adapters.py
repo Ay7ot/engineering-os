@@ -881,6 +881,7 @@ with tempfile.TemporaryDirectory() as t:
     # Legacy copy-based install (no manifest) + a user's own agent.
     shutil.copy(FIXTURES / "agents" / "explorer.md", ocdir / "agents" / "explorer.md")
     (ocdir / "agents" / "mine.md").write_text("---\ndescription: mine\nmode: subagent\n---\nkeep\n")
+    (ocdir / "agents" / "eos-legacy.md").write_text("old\n")
     (ocdir / "opencode.jsonc").write_text(
         '{\n  // user comment\n  "default_agent": "build",\n  "mcp": {\n'
         '    "engineering-memory": {"type": "local", "command": ["/usr/bin/python3", "' + str(ROOT) +
@@ -892,6 +893,7 @@ with tempfile.TemporaryDirectory() as t:
     r = run_sync(home, "opencode", env)
     check("sync succeeds", r.returncode == 0, r.stderr or r.stdout)
     check("legacy file adopted, not skipped", "SKIPPED" not in r.stdout, r.stdout)
+    check("manifest-less eos-* warning", "without a manifest" in r.stdout, r.stdout)
     check("all agents installed", all((ocdir / "agents" / f"{a.name}.md").is_file() for a in src.agents))
     ex = (ocdir / "agents" / "explorer.md").read_text()
     check("agents installed in the v2 dialect",
@@ -1070,6 +1072,18 @@ with tempfile.TemporaryDirectory() as t:
           and cfg["mcp"]["servers"]["mide-memory"]["command"] == ["ssh", "box", "mide-mcp-server"],
           cfg["mcp"])
     check("no duplicate old key left", "engineering-memory" not in cfg["mcp"], cfg["mcp"])
+
+print("test_adapters: mixed v1/v2 custom MCP keys")
+with tempfile.TemporaryDirectory() as t:
+    home = Path(t)
+    (home / ".config" / "opencode").mkdir(parents=True)
+    (home / ".config" / "opencode" / "opencode.jsonc").write_text(
+        '{"mcp": {"servers": {"engineering-memory": {"type": "local", "command": ["ssh", "v2"]}}, '
+        '"engineering-memory": {"type": "local", "command": ["ssh", "v1"]}}}')
+    r = run_sync(home, "opencode", fake_opencode(home / "bin", "2.0.27"))
+    cfg = json.loads(strip_jsonc((home / ".config" / "opencode" / "opencode.jsonc").read_text()))
+    check("v2 legacy key moved", "engineering-memory" not in cfg["mcp"]["servers"], cfg["mcp"])
+    check("custom v1 entry preserved", cfg["mcp"]["engineering-memory"]["command"] == ["ssh", "v1"], cfg["mcp"])
 
 print("test_adapters: Writer refuses traversal and symlinks")
 with tempfile.TemporaryDirectory() as t:

@@ -262,7 +262,9 @@ def configure(ctx, source, cfg, mcp):
         servers[MCP_NAME] = entry
         if legacy_v2 is not None and action in ("renamed-custom", "removed-legacy"):
             del servers[LEGACY_MCP_NAME]
-        if legacy_v1 is not None and (action in ("renamed-custom", "removed-legacy") or _ours(legacy_v1, ctx)):
+        moved_v1 = legacy_v2 is None and legacy_v1 is not None
+        if legacy_v1 is not None and (_ours(legacy_v1, ctx)
+                                      or (moved_v1 and action in ("renamed-custom", "removed-legacy"))):
             del mcp[LEGACY_MCP_NAME]
         if _ours(mcp.get(MCP_NAME), ctx):  # stale v1 entry written by an older mide
             del mcp[MCP_NAME]
@@ -294,6 +296,14 @@ def sync(ctx, source):
     cfg, mcp = _config(ctx)
     v2 = agent_dialect(ctx, cfg, mcp) == "v2"
     log(NAME, f"agents/commands in {'v2' if v2 else 'v1'} dialect")
+    if not (root / ".mide-manifest.json").exists() and not (root / ".engineeringos-manifest.json").exists():
+        legacy_paths = []
+        for sub in ("agents", "skills", "commands"):
+            legacy_paths += sorted((root / sub).glob("eos-*"))
+        present = [str(p) for p in legacy_paths if p.exists()]
+        if present:
+            log(NAME, "legacy eos-* files found without a manifest; not pruning them because ownership is unknown: "
+                + ", ".join(present))
     w = Writer(root, NAME, adopt_legacy=True)
     for a in source.agents:
         w.write(root / "agents" / f"{a.name}.md", render_agent(a, v2))
@@ -334,6 +344,10 @@ def health(ctx, source):
     if isinstance(entry, dict) and not _ours(entry, ctx):
         print(f"[mide]   OpenCode MCP: ok ({shape} shape, custom backend)")
     elif _ours(entry, ctx):
+        command = entry.get("command") if isinstance(entry, dict) else None
+        if not (isinstance(command, list) and len(command) == 2 and Path(str(command[1])).is_file()):
+            print("[mide]   OpenCode MCP: configured server path is missing (run 'mide sync opencode')")
+            return
         note = " (stale v1 entry present; run mide sync opencode)" if stale else ""
         if mismatch:
             note += f" (WARNING: installed opencode is v{version}; re-run mide sync opencode)"
